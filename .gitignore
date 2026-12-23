@@ -1,0 +1,48 @@
+# OS / Editor / Temp
+.DS_Store
+Thumbs.db
+*.tmp
+*.log
+*.bak
+__pycache__/
+*.pyc
+.mimosa/
+.v2c/
+**/.mimosa/
+**/.v2c/
+
+# Godot generated cache, binary assets & leftover dev probes
+godot/.godot/
+godot/assets/
+godot/assets_fixture/
+godot/tools/
+
+# Local offline extraction/audit scripts & internal dev docs (kept locally only)
+tools/
+docs/
+build/
+art/
+assets_src/
+_tmp*/
+godot_skydive_trial*/
+交接文件.md
+交接说明.md
+
+# Large binary media / executables
+*.exe
+*.pck
+*.zip
+*.7z
+*.rar
+*.mp4
+*.ogv
+*.ogg
+*.mp3
+*.wav
+*.bin
+*.ttf
+*.otf
+*.png
+*.jpg
+*.jpeg
+*.webp
