@@ -24,6 +24,8 @@ const CHALLENGE_SCRIPT := preload("res://scripts/ui/menu_panel_challenge.gd")
 const TRADE_SCRIPT := preload("res://scripts/ui/menu_panel_trade.gd")
 const ENDING_SCRIPT := preload("res://scripts/ui/ending_panel.gd")
 const SAVE_LOAD_SCRIPT := preload("res://scripts/ui/save_load_panel.gd")
+const FangyuanSystemScript := preload("res://scripts/data/fangyuan_system.gd")
+const FangyuanStoryScript := preload("res://scripts/events/fangyuan_story.gd")
 const DEAD_CG := preload("res://assets/ui/pic/4.png")
 const NINE_SWORD_EVENT := 100004
 
@@ -160,6 +162,8 @@ func run_event(eid: int, slot: int = -1) -> Dictionary:
 		return {"ok": false, "event_id": eid, "message": "没有事件号", "lines": 0}
 	if is_busy():
 		return {"ok": false, "event_id": eid, "message": "对白进行中", "lines": 0}
+	if FangyuanStoryScript.is_fangyuan_event(eid):
+		FangyuanStoryScript.ensure_registered(store)
 	var prog: EventProgram = store.get_program(eid)
 	if prog == null:
 		last_blocked = "事件 #%d 没有事件体（未还原或为空事件）" % eid
@@ -187,12 +191,25 @@ func run_event(eid: int, slot: int = -1) -> Dictionary:
 		event_executed.emit(eid, res)
 		return {"ok": true, "event_id": eid, "message": "", "lines": 0, "result": res, "jump": {}, "terminal": terminal}
 	_apply_post_effects(res)
+	# 古月方源异界线：事件结束后自动同步凡蛊/境界，并在命中主线节点或新获天书时追加方源局内推演
+	var fy_extra_lines: Array = []
+	if FangyuanSystemScript.is_fangyuan(ctx.base):
+		fy_extra_lines = FangyuanStoryScript.consume_post_event_lines(ctx, eid)
+		if map_director != null and is_instance_valid(map_director) and map_director.has_method("_refresh_event_slots"):
+			map_director.call("_refresh_event_slots")
 	# src: 31289-31305：CallCEvent 结束若 JY.AutoSave==1 → 写自动档（一梦==0 且 模式<2 或 Rogue 列表已满）。
 	if ctx.auto_save_flag == 1:
 		ctx.auto_save_flag = 0
 		if map_director != null and is_instance_valid(map_director) and map_director.has_method("auto_save_now"):
 			map_director.call("auto_save_now")
 	var lines := _collect_lines(res.get("talk_lines", []))
+	if not fy_extra_lines.is_empty():
+		var fy_ui := _collect_lines(fy_extra_lines)
+		if _talked_interactively and not _skip_talks and dialogue != null and is_instance_valid(dialogue):
+			_dialogue_open = true
+			dialogue.open_lines(fy_ui)
+		else:
+			lines.append_array(fy_ui)
 	if not _skip_talks and not lines.is_empty() and not _talked_interactively:
 		if dialogue != null and is_instance_valid(dialogue):
 			_dialogue_open = true
@@ -515,21 +532,45 @@ func ui_player_dead() -> void:
 	actions.offset_top = -144.0
 	actions.offset_bottom = -28.0
 	var read := Button.new()
+	var is_fy_dead: bool = FangyuanSystemScript.is_fangyuan(ctx.base)
 	var dream_mode: bool = int(ctx.base.get("一梦", 0)) == 1
-	read.text = "继续梦境" if dream_mode else "选择读档"
-	read.custom_minimum_size.y = 50.0
-	UITheme.style_sw_button(read, "ink", 20, 8)
-	read.add_theme_font_size_override("font_size", 20)
-	read.add_theme_color_override("font_focus_color", UITheme.SW_IVORY_PURE)
-	actions.add_child(read)
-	if dream_mode:
-		read.disabled = SaveSystem.load_slot(11).is_empty()
-		read.pressed.connect(func() -> void:
-			var payload: Dictionary = SaveSystem.load_slot(11)
-			if not payload.is_empty():
-				Game.apply_save_payload(payload, true))
+	if is_fy_dead:
+		var has_anc_d: bool = FangyuanSystemScript.has_active_anchor(ctx.base)
+		var rem_d: int = FangyuanSystemScript.remaining_cicada_inscriptions(ctx.base)
+		read.text = "催动春秋蝉 · 光阴逆转" if has_anc_d else "春秋蝉无锚 · 身死道消"
+		read.disabled = not has_anc_d
+		SaveSystem.delete_slot(FangyuanSystemScript.IRONMAN_EXIT_SLOT)
+		read.custom_minimum_size.y = 50.0
+		UITheme.style_sw_button(read, "cinnabar" if has_anc_d else "normal", 20, 8)
+		read.add_theme_font_size_override("font_size", 19)
+		actions.add_child(read)
+		if has_anc_d:
+			read.pressed.connect(func() -> void:
+				var rev: Dictionary = FangyuanSystemScript.trigger_time_reversal(ctx.base)
+				if bool(rev.get("ok", false)):
+					var pl: Dictionary = rev.get("payload", {})
+					if not pl.is_empty():
+						Game.apply_save_payload(pl, true))
+		var tip := Label.new()
+		tip.text = "剩余刻录 %d/3 · 逆转将叠加黑棺厄运与3战天意狙击" % rem_d if has_anc_d else "未刻录光阴锚点，天外之魔陨落于此界。"
+		tip.add_theme_font_size_override("font_size", 13)
+		tip.add_theme_color_override("font_color", UITheme.SW_IVORY_PURE)
+		actions.add_child(tip)
 	else:
-		read.pressed.connect(_open_death_load)
+		read.text = "继续梦境" if dream_mode else "选择读档"
+		read.custom_minimum_size.y = 50.0
+		UITheme.style_sw_button(read, "ink", 20, 8)
+		read.add_theme_font_size_override("font_size", 20)
+		read.add_theme_color_override("font_focus_color", UITheme.SW_IVORY_PURE)
+		actions.add_child(read)
+		if dream_mode:
+			read.disabled = SaveSystem.load_slot(11).is_empty()
+			read.pressed.connect(func() -> void:
+				var payload: Dictionary = SaveSystem.load_slot(11)
+				if not payload.is_empty():
+					Game.apply_save_payload(payload, true))
+		else:
+			read.pressed.connect(_open_death_load)
 	var home := Button.new()
 	home.text = "回家睡觉去"
 	home.custom_minimum_size.y = 50.0

@@ -14,6 +14,7 @@ const TalentDefense := preload("res://scripts/battle/battle_talent_defense.gd")
 const Achievements := preload("res://scripts/data/achievements_system.gd")
 const SpecialRules := preload("res://scripts/battle/battle_special_rules.gd")
 const RogueSystemScript := preload("res://scripts/data/rogue_system.gd")
+const FangyuanSystemScript := preload("res://scripts/data/fangyuan_system.gd")
 ## 李沅芷战前布阵（163971–164026、165417–165469、168379–168478）。
 class Preformation:
 	extends RefCounted
@@ -525,25 +526,90 @@ class TimeBarControl extends Control:
 		# 右侧简洁「时序」字样
 		_draw_outlined_text(font, Vector2(x_pos_end + 8, bar_y + 12.0), "时序", HORIZONTAL_ALIGNMENT_LEFT, 40, 13, UITheme.SW_BRASS_LIGHT)
 
-		# 存活单位悬浮头像：我方在轴上方，敌方在轴下方
+		# 存活单位悬浮头像：我方在轴上方，敌方在轴下方（读取平滑视觉集气与杀气倒退表现态）
 		var allies_draw: Array = []
 		var foes_draw: Array = []
 		for source in units_arr:
 			var u: Dictionary = owner_scene.call("_display_unit", source)
 			if not bool(u.get("alive", false)):
 				continue
-			var tv := clampf(float(u.get("atb", 0.0)), ATB_MIN, ATB_MAX)
+			var vis_state: Dictionary = owner_scene.call("_visual_atb_state", source)
+			var tv := clampf(float(vis_state.get("vis_atb", float(u.get("atb", 0.0)))), ATB_MIN, ATB_MAX)
 			var cx := x_zero + tv * (width_pos / 1000.0)
-			var rec := {"u": u, "cx": cx}
+			var rec := {"u": u, "source": source, "cx": cx, "vis": vis_state}
 			if String(u.get("team", "")) == "ally":
 				allies_draw.append(rec)
 			else:
 				foes_draw.append(rec)
+
+		# 先绘制集气条轨道上的杀气倒退 / 集气推进动态拖痕与方向气劲，再绘制角色头像
+		_draw_atb_motion_trails(allies_draw, foes_draw, x_zero, x_neg_start, width_pos, bar_y, bar_h)
+
 		allies_draw.sort_custom(func(a, b): return float(a.cx) < float(b.cx))
 		foes_draw.sort_custom(func(a, b): return float(a.cx) < float(b.cx))
 
-		_draw_side_tokens(allies_draw, true, bar_y, bar_h, actor_dict, font)
-		_draw_side_tokens(foes_draw, false, bar_y, bar_h, actor_dict, font)
+		_draw_side_tokens(allies_draw, true, bar_y, bar_h, actor_dict, font, x_zero, width_pos)
+		_draw_side_tokens(foes_draw, false, bar_y, bar_h, actor_dict, font, x_zero, width_pos)
+
+	func _draw_atb_motion_trails(allies_draw: Array, foes_draw: Array, x_zero: float, x_neg_start: float, width_pos: float, bar_y: float, bar_h: float) -> void:
+		var scale_x := width_pos / 1000.0
+		for group in [allies_draw, foes_draw]:
+			for rec in group:
+				var vis: Dictionary = rec.get("vis", {})
+				var kind := String(vis.get("kind", ""))
+				if kind != "shaqi" and kind != "boost":
+					continue
+				var fade := float(vis.get("fade", 0.0))
+				if fade <= 0.01:
+					continue
+				var from_v := clampf(float(vis.get("from_atb", 0.0)), ATB_MIN, ATB_MAX)
+				var cur_v := clampf(float(vis.get("vis_atb", from_v)), ATB_MIN, ATB_MAX)
+				var x_from := x_zero + from_v * scale_x
+				var x_cur := x_zero + cur_v * scale_x
+				var span := absf(x_from - x_cur)
+				var moving: bool = bool(vis.get("moving", false))
+				var hit_bottom: bool = bool(vis.get("hit_bottom", false))
+				var is_shaqi := (kind == "shaqi")
+
+				if span >= 2.0:
+					var seg_n := clampi(int(span / 8.0), 4, 18)
+					var left_x := minf(x_from, x_cur)
+					var seg_w := span / float(seg_n)
+					for si in seg_n:
+						var sx := left_x + float(si) * seg_w
+						# 靠向移动前端（杀气为左端 x_cur，推进为右端 x_cur）更炽烈，起点端柔和拖尾淡出
+						var t_grad := (1.0 - float(si) / float(seg_n)) if is_shaqi else (float(si + 1) / float(seg_n))
+						var alpha := (0.20 + 0.68 * t_grad) * fade
+						var seg_col := Color(0.98, 0.22 + 0.24 * t_grad, 0.16, alpha) if is_shaqi else Color(0.24, 0.90, 0.72 + 0.16 * t_grad, alpha)
+						draw_rect(Rect2(sx, bar_y + 1.0, seg_w + 0.8, bar_h - 2.0), seg_col)
+
+					# 轨道内流动方向箭纹（<<< 表示被杀气猛推后退，>>> 表示集气猛进）
+					var phase := fmod(float(Time.get_ticks_msec()) * 0.014, 1.0)
+					var chev_step := 14.0
+					var chev_col := Color(1.0, 0.92, 0.72, 0.86 * fade) if is_shaqi else Color(0.92, 1.0, 0.96, 0.86 * fade)
+					var mid_y := bar_y + bar_h * 0.5
+					var count := int(span / chev_step)
+					for ci in count:
+						var frac := (float(ci) + (1.0 - phase if is_shaqi else phase)) / maxf(1.0, float(count))
+						var px := left_x + frac * span
+						if px < left_x + 4.0 or px > left_x + span - 4.0:
+							continue
+						var dir_s := 1.0 if is_shaqi else -1.0
+						draw_polyline(PackedVector2Array([
+							Vector2(px + 3.5 * dir_s, mid_y - 3.6),
+							Vector2(px - 2.5 * dir_s, mid_y),
+							Vector2(px + 3.5 * dir_s, mid_y + 3.6),
+						]), chev_col, 1.6, true)
+
+					# 起点残影竖线（一眼看清原本在何处被杀退）
+					var orig_col := Color(1.0, 0.45, 0.35, 0.70 * fade) if is_shaqi else Color(0.45, 0.96, 0.82, 0.65 * fade)
+					draw_line(Vector2(x_from, bar_y - 4.0), Vector2(x_from, bar_y + bar_h + 4.0), orig_col, 1.8)
+
+				# 杀爆底（撞至 -500 左壁）冲击闪弧
+				if is_shaqi and hit_bottom and cur_v <= ATB_MIN + 18.0:
+					var slam_a := (0.95 if moving else 0.72) * fade
+					draw_rect(Rect2(x_neg_start - 3.0, bar_y - 5.0, 6.0, bar_h + 10.0), Color(1.0, 0.28, 0.20, slam_a))
+					draw_line(Vector2(x_neg_start - 5.0, bar_y - 7.0), Vector2(x_neg_start - 5.0, bar_y + bar_h + 7.0), Color(1.0, 0.86, 0.52, slam_a), 2.0)
 
 	static func status_badge(u: Dictionary) -> Dictionary:
 		var result := {}
@@ -556,13 +622,21 @@ class TimeBarControl extends Control:
 				result = {"text":"%s%d" % [entry[1], value], "color":Color(entry[2])}
 		return result
 
-	func _draw_side_tokens(list: Array, is_ally: bool, bar_y: float, bar_h: float, actor_dict: Dictionary, font: Font) -> void:
+	func _draw_side_tokens(list: Array, is_ally: bool, bar_y: float, bar_h: float, actor_dict: Dictionary, font: Font, x_zero: float = 0.0, width_pos: float = 1.0) -> void:
 		var avatar_sz := 32.0
 		var last_x := -9999.0
 		var stagger := 0
 		for rec in list:
 			var u: Dictionary = rec.u
-			var cx: float = float(rec.cx)
+			var vis: Dictionary = rec.get("vis", {})
+			var kind := String(vis.get("kind", ""))
+			var fade := float(vis.get("fade", 0.0))
+			var moving: bool = bool(vis.get("moving", false))
+			var is_shaqi: bool = (kind == "shaqi" and fade > 0.01)
+			var is_boost: bool = (kind == "boost" and fade > 0.01)
+			var shake_x: float = float(vis.get("shake_x", 0.0)) if is_shaqi else 0.0
+
+			var cx: float = float(rec.cx) + shake_x
 			if absf(cx - last_x) < 38.0:
 				stagger = (stagger + 1) % 2
 			else:
@@ -576,6 +650,10 @@ class TimeBarControl extends Control:
 			var frame_col: Color = UITheme.SW_BRASS_LIGHT if is_actor else (Color(0.45, 0.85, 0.96, 0.95) if is_ally else Color(0.95, 0.38, 0.34, 0.95))
 			if is_raging:
 				frame_col = Color(1.0, lerpf(0.32, 0.72, rage_pulse), 0.16, 1.0)
+			if is_shaqi and (moving or fade > 0.45):
+				frame_col = Color(1.0, 0.24, 0.18, 1.0)
+			elif is_boost and moving:
+				frame_col = Color(0.34, 0.96, 0.78, 1.0)
 			var ay: float = (bar_y - avatar_sz - 6.0 - float(stagger) * 4.0) if is_ally else (bar_y + bar_h + 6.0 + float(stagger) * 4.0)
 
 			# 小三角指针
@@ -584,20 +662,30 @@ class TimeBarControl extends Control:
 			else:
 				draw_colored_polygon(PackedVector2Array([Vector2(cx, bar_y + bar_h + 1), Vector2(cx - 4, bar_y + bar_h + 6), Vector2(cx + 4, bar_y + bar_h + 6)]), frame_col)
 
-			# 悬浮头像 + 投影 + 边框（暴怒态烈焰赤红亮金脉冲描边）
+			# 悬浮头像 + 杀气滑行残影 + 投影 + 边框
 			var r := Rect2(cx - avatar_sz * 0.5, ay, avatar_sz, avatar_sz)
+			if is_shaqi and moving and tex != null:
+				# 杀气倒退过程中的双层残影（向右拖尾，凸显猛烈击退动势）
+				for gi in [2, 1]:
+					var g_rect := Rect2(r.position + Vector2(float(gi) * 7.5, 0.0), r.size)
+					draw_texture_rect(tex, g_rect, false, Color(1.0, 0.34, 0.28, (0.42 - float(gi) * 0.13) * fade))
 			draw_rect(Rect2(r.position + Vector2(2, 2), r.size), Color(0, 0, 0, 0.55))
-			if is_raging:
+			if is_shaqi:
+				draw_rect(r.grow(2.6), Color(1.0, 0.26, 0.20, 0.78 * fade), false, 2.0)
+			elif is_boost:
+				draw_rect(r.grow(2.2), Color(0.32, 0.95, 0.78, 0.72 * fade), false, 1.8)
+			elif is_raging:
 				draw_rect(r.grow(2.5), Color(1.0, 0.76, 0.22, lerpf(0.42, 0.88, rage_pulse)), false, 1.8)
 			if tex != null:
-				draw_texture_rect(tex, r, false)
+				var tint := Color(1.0, 0.72, 0.68, 1.0) if (is_shaqi and moving) else Color.WHITE
+				draw_texture_rect(tex, r, false, tint)
 			else:
 				draw_rect(r, Color(0.18, 0.38, 0.48, 0.95) if is_ally else Color(0.48, 0.20, 0.20, 0.95))
-			draw_rect(r, frame_col, false, 2.5 if is_raging else (2.2 if is_actor else 1.4))
+			draw_rect(r, frame_col, false, 2.6 if (is_shaqi or is_raging) else (2.2 if is_actor else 1.4))
 
 			# 简洁描边姓名与集气速度（无沉重胶囊底框）
 			var uname: String = String(u.get("name", ""))
-			var name_col: Color = Color(1.0, lerpf(0.76, 0.92, rage_pulse), 0.28) if is_raging else (UITheme.SW_BRASS_LIGHT if is_actor else (Color(0.96, 0.98, 1.0) if is_ally else Color(1.0, 0.86, 0.84)))
+			var name_col: Color = Color(1.0, 0.56, 0.46) if is_shaqi else (Color(1.0, lerpf(0.76, 0.92, rage_pulse), 0.28) if is_raging else (UITheme.SW_BRASS_LIGHT if is_actor else (Color(0.96, 0.98, 1.0) if is_ally else Color(1.0, 0.86, 0.84))))
 			var spd_col: Color = Color(1.0, 0.44, 0.24) if is_raging else (Color(0.96, 0.92, 0.72) if is_ally else Color(0.96, 0.84, 0.76))
 			# 头像左下角显示数值最高的异常状态，右侧数字始终为集气速度。
 			var state := status_badge(u)
@@ -612,6 +700,27 @@ class TimeBarControl extends Control:
 				_draw_outlined_text(font, Vector2(cx - 40, ay + avatar_sz + 14), uname, HORIZONTAL_ALIGNMENT_CENTER, 80, 12, name_col)
 				_draw_outlined_text(font, Vector2(r.end.x + 2, ay + 12), "%d" % spd, HORIZONTAL_ALIGNMENT_LEFT, 26, 11, spd_col)
 
+			# 集气条专属「杀气-N / 杀爆底 / 集气+N」动态指示标，直接跟随滑动头像或浮于拖痕中点
+			if (is_shaqi or is_boost) and int(vis.get("amount", 0)) > 0:
+				var amt := int(vis.get("amount", 0))
+				var hit_bot: bool = bool(vis.get("hit_bottom", false))
+				var custom_lbl := String(vis.get("label", ""))
+				var tag_txt := custom_lbl if not custom_lbl.is_empty() else (
+					("杀爆底 -%d" % amt if hit_bot else "杀气 -%d" % amt) if is_shaqi else "集气 +%d" % amt)
+				var from_cx := x_zero + clampf(float(vis.get("from_atb", 0.0)), ATB_MIN, ATB_MAX) * (width_pos / 1000.0)
+				var tag_cx := lerpf(cx, (cx + from_cx) * 0.5, 0.35)
+				var lift := (1.0 - fade) * 6.0
+				var tag_y := (ay - 19.0 - lift) if is_ally else (ay + avatar_sz + 29.0 + lift)
+				var pill_w := maxf(66.0, float(tag_txt.length()) * 9.5 + 14.0)
+				tag_cx = clampf(tag_cx, pill_w * 0.5 + 4.0, size.x - pill_w * 0.5 - 4.0)
+				var pill := Rect2(tag_cx - pill_w * 0.5, tag_y - 13.0, pill_w, 17.0)
+				var bg_c := Color(0.46, 0.06, 0.08, 0.90 * fade) if is_shaqi else Color(0.06, 0.34, 0.28, 0.90 * fade)
+				var bd_c := Color(1.0, 0.54, 0.36, 0.95 * fade) if is_shaqi else Color(0.42, 0.96, 0.80, 0.95 * fade)
+				var tx_c := Color(1.0, 0.92, 0.78, fade) if is_shaqi else Color(0.88, 1.0, 0.94, fade)
+				draw_rect(pill, bg_c)
+				draw_rect(pill, bd_c, false, 1.2)
+				_draw_outlined_text(font, Vector2(pill.position.x, pill.position.y + 13.0), tag_txt, HORIZONTAL_ALIGNMENT_CENTER, pill_w, 11, tx_c)
+
 ## 右下角现代战场角色状态卡（放大尺寸与字号，1600×900 下清晰易读）
 class UnitStatusCard extends Control:
 	var owner_scene: Node = null
@@ -619,7 +728,8 @@ class UnitStatusCard extends Control:
 	func _draw() -> void:
 		if owner_scene == null:
 			return
-		var u: Dictionary = owner_scene.call("_display_unit", owner_scene.call("_inspected_unit"))
+		var inspected_src: Dictionary = owner_scene.call("_inspected_unit")
+		var u: Dictionary = owner_scene.call("_display_unit", inspected_src)
 		if u.is_empty():
 			return
 		var font := UITheme.load_font()
@@ -701,7 +811,7 @@ class UnitStatusCard extends Control:
 		var cw := w * 0.5 - 24.0
 		var step_val: int = int(owner_scene.call("_move_range_of", u))
 		var spd_val := int(u.get("time_add", 0))
-		var atb_val := int(round(float(u.get("atb", 0.0))))
+		var atb_val := int(round(float(owner_scene.call("_visual_atb_of", inspected_src))))
 		var rage_val := int(u.get("rage", 0))
 		var ice_val := int(u.get("ice_deg", 0))
 		var burn_val := int(u.get("burn_deg", 0))
@@ -1002,6 +1112,245 @@ signal _strike_elapsed_signal
 var _strike_tail := 0.0
 var _shake_rng := RandomNumberGenerator.new()
 var _vital_queue: Array[Dictionary] = []
+## 集气条动态演播表（还原原版 DrawTimeBar TimeAdd 逐刻击退视觉表现；不污染角色字典、回放或存档）
+var _atb_vis: Array[Dictionary] = []
+
+func _find_atb_vis(u: Dictionary) -> Dictionary:
+	for rec in _atb_vis:
+		if is_same(rec.get("unit", null), u):
+			return rec
+	return {}
+
+func _ensure_atb_vis(u: Dictionary) -> Dictionary:
+	var rec := _find_atb_vis(u)
+	if not rec.is_empty():
+		return rec
+	var cur := clampf(float(_display_unit(u).get("atb", 0.0)), ATB_MIN, ATB_MAX)
+	rec = {
+		"unit": u,
+		"vis_atb": cur,
+		"last_seen_atb": cur,
+		"from_atb": cur,
+		"to_atb": cur,
+		"kind": "",
+		"amount": 0,
+		"label": "",
+		"t": 0.0,
+		"dur": 0.0,
+		"settle_t": 0.0,
+		"trail_t": 0.0,
+		"trail_dur": 0.0,
+		"hit_bottom": false,
+		"stage2_pending": false,
+		"stage2_to": 0.0,
+		"stage2_label": "",
+	}
+	_atb_vis.append(rec)
+	return rec
+
+func _snap_all_atb_visuals() -> void:
+	for u in units:
+		if not (u is Dictionary):
+			continue
+		var rec := _ensure_atb_vis(u)
+		var cur := clampf(float(_display_unit(u).get("atb", 0.0)), ATB_MIN, ATB_MAX)
+		rec["vis_atb"] = cur
+		rec["last_seen_atb"] = cur
+		rec["from_atb"] = cur
+		rec["to_atb"] = cur
+		rec["kind"] = ""
+		rec["amount"] = 0
+		rec["t"] = 0.0
+		rec["dur"] = 0.0
+		rec["settle_t"] = 0.0
+		rec["trail_t"] = 0.0
+		rec["trail_dur"] = 0.0
+		rec["hit_bottom"] = false
+		rec["stage2_pending"] = false
+
+func _start_atb_slide(u: Dictionary, from_atb: float, to_atb: float, kind: String, amount: int = 0, hit_bottom: bool = false, rebound_to: float = NAN, rebound_label: String = "") -> void:
+	if u.is_empty() or DisplayServer.get_name() == "headless":
+		return
+	var rec := _ensure_atb_vis(u)
+	var f_val := clampf(from_atb, ATB_MIN, ATB_MAX)
+	var t_val := clampf(to_atb, ATB_MIN, ATB_MAX)
+	# 同段连击连续触发杀气时，无缝从当前视觉位置接续后退并累加显示杀气量
+	if kind == "shaqi" and String(rec.get("kind", "")) == "shaqi" and float(rec.get("trail_t", 0.0)) < float(rec.get("trail_dur", 0.0)):
+		f_val = float(rec.get("vis_atb", f_val))
+		amount += int(rec.get("amount", 0))
+	var dist := absf(t_val - f_val)
+	if dist < 4.0 and not hit_bottom:
+		return
+	var dur := 0.22
+	var settle := 0.0
+	var trail := 0.0
+	if kind == "shaqi":
+		# 对齐原版 TimeAdd 每刻 -20 的肉眼可读击退节奏：小杀气 0.28s 利落一震，大杀气 0.50~0.72s 凌厉击退
+		dur = clampf(0.18 + dist / 880.0, 0.28, 0.72)
+		settle = 0.14 if hit_bottom else 0.10
+		trail = 0.56 if hit_bottom else 0.44
+	elif kind == "boost":
+		dur = clampf(0.16 + dist / 1050.0, 0.24, 0.50)
+		settle = 0.08
+		trail = 0.36
+	else:
+		# 正常行动完毕归位（reset）：轻盈滑回，不阻塞时序推进、不显示受击红痕
+		dur = 0.20
+		settle = 0.0
+		trail = 0.0
+	rec["from_atb"] = f_val
+	rec["vis_atb"] = f_val
+	rec["to_atb"] = t_val
+	rec["last_seen_atb"] = clampf(rebound_to, ATB_MIN, ATB_MAX) if not is_nan(rebound_to) else t_val
+	rec["kind"] = kind
+	rec["amount"] = maxi(0, amount)
+	rec["label"] = ""
+	rec["t"] = 0.0
+	rec["dur"] = dur
+	rec["settle_t"] = settle
+	rec["trail_t"] = 0.0
+	rec["trail_dur"] = trail
+	rec["hit_bottom"] = hit_bottom
+	rec["stage2_pending"] = not is_nan(rebound_to)
+	rec["stage2_to"] = clampf(rebound_to, ATB_MIN, ATB_MAX) if not is_nan(rebound_to) else 0.0
+	rec["stage2_label"] = rebound_label
+
+func _has_blocking_atb_slide() -> bool:
+	if DisplayServer.get_name() == "headless":
+		return false
+	for rec in _atb_vis:
+		var u: Variant = rec.get("unit", null)
+		if not (u is Dictionary) or not bool((u as Dictionary).get("alive", false)):
+			continue
+		var kind := String(rec.get("kind", ""))
+		if kind != "shaqi" and kind != "boost":
+			continue
+		if bool(rec.get("stage2_pending", false)):
+			return true
+		if float(rec.get("t", 0.0)) < float(rec.get("dur", 0.0)) + float(rec.get("settle_t", 0.0)):
+			return true
+	return false
+
+func _visual_atb_of(u: Dictionary) -> float:
+	var rec := _find_atb_vis(u)
+	if not rec.is_empty():
+		return float(rec.get("vis_atb", float(_display_unit(u).get("atb", 0.0))))
+	return float(_display_unit(u).get("atb", 0.0))
+
+func _visual_atb_state(u: Dictionary) -> Dictionary:
+	var disp := _display_unit(u)
+	var fallback := clampf(float(disp.get("atb", 0.0)), ATB_MIN, ATB_MAX)
+	var rec := _find_atb_vis(u)
+	if rec.is_empty():
+		return {"vis_atb": fallback, "kind": "", "fade": 0.0, "moving": false, "shake_x": 0.0}
+	var kind := String(rec.get("kind", ""))
+	var dur := float(rec.get("dur", 0.0))
+	var t := float(rec.get("t", 0.0))
+	var moving := (dur > 0.0 and t < dur)
+	var fade := 0.0
+	var shake_x := 0.0
+	if kind == "shaqi" or kind == "boost":
+		if moving:
+			fade = 1.0
+			var prog := clampf(t / maxf(0.01, dur), 0.0, 1.0)
+			if kind == "shaqi":
+				var amp := (4.2 if bool(rec.get("hit_bottom", false)) else 3.0) * (1.0 - prog * 0.65)
+				shake_x = sin(t * 78.0) * amp
+		else:
+			var trail_dur := float(rec.get("trail_dur", 0.0))
+			var trail_t := float(rec.get("trail_t", 0.0))
+			if trail_dur > 0.0 and trail_t < trail_dur:
+				fade = clampf(1.0 - (trail_t / trail_dur), 0.0, 1.0)
+				if kind == "shaqi" and bool(rec.get("hit_bottom", false)) and trail_t < 0.14:
+					shake_x = sin(trail_t * 95.0) * 4.8 * (1.0 - trail_t / 0.14)
+	return {
+		"vis_atb": float(rec.get("vis_atb", fallback)),
+		"from_atb": float(rec.get("from_atb", fallback)),
+		"kind": kind,
+		"amount": int(rec.get("amount", 0)),
+		"label": String(rec.get("label", "")),
+		"hit_bottom": bool(rec.get("hit_bottom", false)),
+		"moving": moving,
+		"fade": fade,
+		"shake_x": shake_x,
+	}
+
+func _update_atb_visuals(delta: float) -> void:
+	var is_headless := DisplayServer.get_name() == "headless"
+	for u in units:
+		if not (u is Dictionary):
+			continue
+		var ud: Dictionary = u as Dictionary
+		var rec := _ensure_atb_vis(ud)
+		var disp := _display_unit(ud)
+		var auth_atb := clampf(float(disp.get("atb", 0.0)), ATB_MIN, ATB_MAX)
+		if is_headless or not bool(disp.get("alive", false)):
+			rec["vis_atb"] = auth_atb
+			rec["last_seen_atb"] = auth_atb
+			rec["kind"] = ""
+			rec["dur"] = 0.0
+			rec["trail_dur"] = 0.0
+			rec["stage2_pending"] = false
+			continue
+
+		var kind := String(rec.get("kind", ""))
+		var dur := float(rec.get("dur", 0.0))
+		var t := float(rec.get("t", 0.0))
+		var active_move := (dur > 0.0 and t < dur)
+
+		# 自动捕获所有非 _resolve_hit 通道产生的瞬时杀气（如西狂之怒啸、防御反杀气、传功+500 等）
+		var prev_seen := float(rec.get("last_seen_atb", auth_atb))
+		if not active_move and absf(auth_atb - prev_seen) >= 24.0:
+			var diff := auth_atb - prev_seen
+			if diff <= -24.0:
+				_start_atb_slide(ud, prev_seen, auth_atb, "shaqi", roundi(-diff), auth_atb <= ATB_MIN + 0.5)
+				kind = String(rec.get("kind", ""))
+				dur = float(rec.get("dur", 0.0))
+				t = float(rec.get("t", 0.0))
+				active_move = (dur > 0.0 and t < dur)
+			elif diff >= 55.0:
+				_start_atb_slide(ud, prev_seen, auth_atb, "boost", roundi(diff), false)
+				kind = String(rec.get("kind", ""))
+				dur = float(rec.get("dur", 0.0))
+				t = float(rec.get("t", 0.0))
+				active_move = (dur > 0.0 and t < dur)
+		rec["last_seen_atb"] = auth_atb
+
+		if dur > 0.0:
+			t += delta
+			rec["t"] = t
+			if t < dur:
+				var p := clampf(t / dur, 0.0, 1.0)
+				# 杀气倒退采用快出急刹曲线（受击瞬间猛弹后退、贴近落点刹停），兼顾原版干脆击退手感
+				var ease_p := (1.0 - pow(1.0 - p, 2.2)) if kind == "shaqi" else (1.0 - pow(1.0 - p, 2.0))
+				rec["vis_atb"] = lerpf(float(rec.get("from_atb", auth_atb)), float(rec.get("to_atb", auth_atb)), ease_p)
+			else:
+				rec["vis_atb"] = float(rec.get("to_atb", auth_atb))
+				var settle_t := float(rec.get("settle_t", 0.0))
+				if bool(rec.get("stage2_pending", false)):
+					if t >= dur + settle_t:
+						var s2_from := float(rec.get("to_atb", ATB_MIN))
+						var s2_to := float(rec.get("stage2_to", auth_atb))
+						var s2_lbl := String(rec.get("stage2_label", ""))
+						rec["stage2_pending"] = false
+						_start_atb_slide(ud, s2_from, s2_to, "boost", roundi(absf(s2_to - s2_from)), false)
+						rec["label"] = s2_lbl
+				else:
+					var trail_dur := float(rec.get("trail_dur", 0.0))
+					if trail_dur > 0.0:
+						var tr_t := float(rec.get("trail_t", 0.0)) + delta
+						rec["trail_t"] = tr_t
+						if tr_t >= trail_dur:
+							rec["kind"] = ""
+							rec["dur"] = 0.0
+							rec["trail_dur"] = 0.0
+							rec["vis_atb"] = auth_atb
+					elif t >= dur + settle_t:
+						rec["kind"] = ""
+						rec["dur"] = 0.0
+						rec["vis_atb"] = auth_atb
+		else:
+			rec["vis_atb"] = auth_atb
 
 func _release_strike() -> void:
 	_strike_elapsed_signal.emit()
@@ -1276,6 +1625,7 @@ func _ready() -> void:
 	_replay_init_seed()
 	_opening_rolls.clear()
 	Rules.set_opening_atb(units, _event_base(), _battle_war_id, _opening_rolls)
+	_snap_all_atb_visuals()
 	_special_start_msgs = SpecialRules.apply_battle_start(_battle_war_id, units, Game.event_ctx if Game != null else null)
 	for u_v in units:
 		if u_v is Dictionary:
@@ -2003,6 +2353,7 @@ func _recalc_unit_speed(u: Dictionary) -> void:
 	ta -= Rules.status_speed_penalty(u, in_party, base_s)
 	# Round 92：乾坤聚气集气 +9×QKJQ（src: 49114-49118）
 	ta += Rules.qkjq_speed_bonus(int(u.get("qkjq", 0)))
+	ta += FangyuanSystemScript.atb_speed_bonus(u, base_s)
 	ta = maxi(1, ta)
 	# Round 17：主运内功/轻功集气被动（统一钩子）
 	# Round 64：传入银两供 ID158 金钱集气加成（JY.GOLD）
@@ -2275,8 +2626,9 @@ func _process(delta: float) -> void:
 			if is_instance_valid(_dunjia_dialog):
 				return
 			if _actor.is_empty():
-				_tick_atb(anim_delta)
-				_pick_actor()
+				if not _has_blocking_atb_slide():
+					_tick_atb(anim_delta)
+					_pick_actor()
 			else:
 				if not _counter_control.is_empty() or not _nzqk_control.is_empty() or _aqing_move_pending:
 					pass
@@ -2348,6 +2700,7 @@ func _process(delta: float) -> void:
 	_update_delayed_fx(anim_delta)
 	_update_fx(anim_delta)
 	_update_popups(anim_delta)
+	_update_atb_visuals(anim_delta)
 	_refresh_atb_bar()
 	queue_redraw()
 
@@ -2403,6 +2756,12 @@ func _tick_atb(delta: float) -> void:
 		for u in units:
 			if u.alive:
 				u.atb = clampf(float(u.atb), ATB_MIN, ATB_MAX + 1.0)
+				# 正常时序推进期间同步视觉基线，避免自然集气误触发瞬时推进拖痕
+				var vrec := _find_atb_vis(u)
+				if not vrec.is_empty() and String(vrec.get("kind", "")) == "":
+					var cv := clampf(float(u.atb), ATB_MIN, ATB_MAX)
+					vrec["vis_atb"] = cv
+					vrec["last_seen_atb"] = cv
 		if _over or not _ready_unit().is_empty():
 			_turn_tick_accum = fmod(_turn_tick_accum, 1.0)
 			break
@@ -7383,7 +7742,10 @@ func _finish_actor(reset_gauge: float) -> void:
 					if float((_ou_v as Dictionary).get("atb", 0.0)) > 990.0:
 						(_ou_v as Dictionary)["atb"] = 990.0
 		else:
-			_actor.atb = maxf(0.0, float(_actor.atb) - ATB_MAX) if reset_gauge == 0.0 else reset_gauge
+			var actor_atb_before := float(_actor.get("atb", ATB_MAX))
+			var actor_atb_after := maxf(0.0, actor_atb_before - ATB_MAX) if reset_gauge == 0.0 else reset_gauge
+			_actor.atb = actor_atb_after
+			_start_atb_slide(_actor, actor_atb_before, actor_atb_after, "reset", 0, false)
 		Rules.haoling_end_turn(_actor, units)
 		# Round 34：心念合一行动态在整次行动结束后清除（src: 136789-136795）
 		if _actor.has("xnh_active"):
@@ -7416,6 +7778,14 @@ func _finish_actor(reset_gauge: float) -> void:
 		# Round 84：独孤九剑招式冷却全表 -1（src: 160756-161900）
 		Rules.tick_jianzhao_cooldowns(_actor)
 		if bool(_actor.get("alive", false)):
+			var fy_regen: int = FangyuanSystemScript.tick_essence_regen(_actor, _event_base())
+			if fy_regen > 0:
+				var cur_mp_fy: int = int(_actor.get("mp", 0))
+				var max_mp_fy: int = int(_actor.get("mp_max", cur_mp_fy))
+				var gain_fy: int = mini(fy_regen, maxi(0, max_mp_fy - cur_mp_fy))
+				if gain_fy > 0:
+					_actor["mp"] = cur_mp_fy + gain_fy
+					_spawn_popup(_actor.cell, "空窍真元+%d" % gain_fy, Color(0.32, 0.90, 0.72), 1, 18)
 			var end_res: Dictionary = Rules.apply_end_action_passives(_actor, {"base": _event_base(), "units": units})
 			var end_ev_v: Variant = end_res.get("events", [])
 			if end_ev_v is Array and not (end_ev_v as Array).is_empty():
@@ -9029,6 +9399,10 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 	var tj_event: String = String(tai_ji_res.get("event", ""))
 	if not tj_event.is_empty():
 		_spawn_popup(target.cell, tj_event, Color(0.86, 0.92, 1.0), 1, 22)
+	var fy_base := _event_base()
+	if FangyuanSystemScript.is_fangyuan(fy_base) and not pre_dodged:
+		raw_hurt *= FangyuanSystemScript.attack_damage_mul(actor, fy_base)
+		raw_hurt *= FangyuanSystemScript.incoming_damage_mul(target, fy_base)
 	var dmg: int = int(floorf(raw_hurt))
 	if SpecialRules.should_instant_kill_target(_battle_war_id, int(target.get("person_id", -1))):
 		dmg = maxi(dmg, int(target.hp))
@@ -9038,6 +9412,33 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 		actor["_acted_in_rage"] = true
 	var shaqi := 0
 	var hit_time := int(res.get("time_penalty", 0)) if not pre_dodged and dmg > 0 else 0
+	if FangyuanSystemScript.is_fangyuan(fy_base) and not pre_dodged and dmg > 0:
+		var extra_qi_fy := FangyuanSystemScript.skill_extra_qi_attack(skill_id_eff, actor, fy_base)
+		if extra_qi_fy > 0:
+			hit_time += int(extra_qi_fy / 12)
+		if primary and FangyuanSystemScript.SKILL_SHOUTS.has(skill_id_eff):
+			_spawn_popup(actor.cell, String(FangyuanSystemScript.SKILL_SHOUTS[skill_id_eff]), Color(0.45, 0.96, 0.78), 2, 20)
+		var ls_ratio := FangyuanSystemScript.skill_lifesteal_ratio(skill_id_eff)
+		if ls_ratio > 0.0:
+			var steal_hp := mini(maxi(1, int(round(float(dmg) * ls_ratio))), maxi(0, int(actor.get("max_hp", 0)) - int(actor.get("hp", 0))))
+			if steal_hp > 0:
+				actor["hp"] = int(actor.get("hp", 0)) + steal_hp
+				_spawn_popup(actor.cell, "血蛊汲血+%d" % steal_hp, Color(0.92, 0.34, 0.36), 1, 18)
+		if skill_id_eff in [191, 193, 194, 195]:
+			var drain_mp := mini(int(target.get("mp", 0)), 140 if skill_id_eff == 191 else 220)
+			if drain_mp > 0:
+				target["mp"] = int(target.get("mp", 0)) - drain_mp
+				_spawn_popup(target.cell, "魂震削内-%d" % drain_mp, Color(0.68, 0.52, 0.96), 1, 18)
+		if skill_id_eff in [193, 195]:
+			target["seal_deg"] = mini(100, int(target.get("seal_deg", 0)) + 25)
+		if int(target.hp) - dmg <= 0 and FangyuanSystemScript.is_fangyuan_unit(int(actor.get("person_id", -1)), fy_base):
+			var rp_fy: Dictionary = actor.get("raw_props", {}) if actor.get("raw_props", null) is Dictionary else {}
+			if FangyuanSystemScript.morality_mode(rp_fy) == "炼天态":
+				var p_hp := mini(maxi(15, int(int(actor.get("max_hp", 100)) * 0.08)), maxi(0, int(actor.get("max_hp", 100)) - int(actor.get("hp", 0))))
+				var p_mp := mini(maxi(30, int(int(actor.get("mp_max", 100)) * 0.10)), maxi(0, int(actor.get("mp_max", 100)) - int(actor.get("mp", 0))))
+				actor["hp"] = int(actor.get("hp", 0)) + p_hp
+				actor["mp"] = int(actor.get("mp", 0)) + p_mp
+				_spawn_popup(actor.cell, "炼天掠元 +%d血/+%d元" % [p_hp, p_mp], Color(0.94, 0.42, 0.42), 2, 18)
 
 	# 立即更新战斗数值（确保无头回归与 AI 回合状态完全同步）
 	var hp_after_attack := int(target.hp) - dmg
@@ -9257,6 +9658,9 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 		_recalc_unit_speed(target)
 		_spawn_popup(target.cell, "勾魂", Color(0.68, 0.75, 0.92), 1, 20)
 	var killed_now: bool = int(target.hp) <= 0
+	var atb_before_push := float(target.get("atb", 0.0))
+	var atb_after_push := atb_before_push
+	var atb_after_xtls := atb_before_push
 	if killed_now:
 		target.alive = false
 		target["revived_this_hit"] = false
@@ -9289,6 +9693,7 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 		# 109827 是唯一一次扣气。按集气条实际变化飘字，防止气防化解后再扣一次。
 		var ice_before_push := int(target.get("ice_deg", 0))
 		shaqi = Rules.apply_hit_time(target, hit_time, _event_base(), actor)
+		atb_after_push = float(target.get("atb", atb_before_push))
 		if ice_before_push != int(target.get("ice_deg", 0)) or (hit_time > 0 and float(target.get("atb", 0)) <= ATB_MIN and Rules.match_id(int(target.get("person_id", -1)), 624, _event_base())):
 			_recalc_unit_speed(target)
 	if bool(res.get("tao_speed_changed", false)) and not killed_now:
@@ -9299,6 +9704,7 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 			and hit_time > 0:
 		xtls_triggered = Rules.xtls_after_push(actor, target, _event_base())
 		if xtls_triggered:
+			atb_after_xtls = float(target.get("atb", atb_after_push))
 			_recalc_unit_speed(target)
 	# Round 80：录像关键帧（命中后记录行动/伤害/关键状态）
 	var rp_sk_nm: String = skill_name if not skill_name.is_empty() else "普通拳脚"
@@ -9663,6 +10069,16 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 			_spawn_popup(target_cell, "未伤", Color("c9d5c8"), 0, 17, 0.0, 0.46)
 		if xtls_triggered:
 			_spawn_popup(target_cell, "先天一气", Color(0.62, 0.94, 0.80), 2, 21)
+		# 在命中揭示同帧启动集气条动态杀气击退（或太玄反推/先天一气二段反弹出底）
+		if not is_sync and not killed_now:
+			if shaqi > 0:
+				var hit_bot := atb_after_push <= ATB_MIN + 0.5
+				if xtls_triggered:
+					_start_atb_slide(target, atb_before_push, atb_after_push, "shaqi", shaqi, true, atb_after_xtls, "先天一气 +%d" % roundi(atb_after_xtls - atb_after_push))
+				else:
+					_start_atb_slide(target, atb_before_push, atb_after_push, "shaqi", shaqi, hit_bot)
+			elif shaqi < 0:
+				_start_atb_slide(target, atb_before_push, atb_after_push, "boost", -shaqi, false)
 		if not reflected_hits.is_empty():
 			_spawn_popup(target_cell, String(res.get("reflection_name", "逆转乾坤反弹")), Color(0.66, 0.88, 1.0), 2, 21)
 			for hit in reflected_hits:
@@ -12327,10 +12743,11 @@ func _draw_unit(u: Dictionary) -> void:
 				var wstep: int = 1 + (int(floor(walk_t * WALK_ANIM_FPS)) % stride_frames)
 				var wfidx: int = clampi(wdir * wper_dir + wstep, 0, wframes.size() - 1)
 				var wf: Dictionary = wframes[wfidx] as Dictionary
+				var wscale: float = float(wsheet.get("scale", 1.0))
 				var wrect := Rect2(float(wf.get("x", 0)), float(wf.get("y", 0)), float(wf.get("w", 0)), float(wf.get("h", 0)))
-				var wdest := Rect2(draw_p - Vector2(float(wf.get("dx", 0)), float(wf.get("dy", 0))) * BS * rage_scale, Vector2(float(wf.get("w", 0)), float(wf.get("h", 0))) * BS * rage_scale)
+				var wdest := Rect2(draw_p - Vector2(float(wf.get("dx", 0)), float(wf.get("dy", 0))) * wscale * BS * rage_scale, Vector2(float(wf.get("w", 0)), float(wf.get("h", 0))) * wscale * BS * rage_scale)
 				draw_texture_rect_region(wtex, wdest, wrect, mod, false)
-				top_h = maxf(float(wf.get("dy", 0)), float(wf.get("h", 0)) * 0.8) * BS * rage_scale
+				top_h = maxf(float(wf.get("dy", 0)), float(wf.get("h", 0)) * 0.8) * wscale * BS * rage_scale
 				drawn = true
 		else:
 			var wt_bob: float = float(u.get("walk_anim_t", 0.0))
@@ -12373,10 +12790,11 @@ func _draw_unit(u: Dictionary) -> void:
 			fidx = base + clampi(frame, 0, sf - 1)
 		fidx = clampi(fidx, 0, atlas.frames.size() - 1)
 		var f: Dictionary = atlas.frames[fidx]
+		var fscale: float = float(atlas.get("scale", 1.0))
 		var rect := Rect2(f.x, f.y, f.w, f.h)
-		var dest := Rect2(sprite_p - Vector2(f.dx, f.dy) * BS * rage_scale, Vector2(f.w, f.h) * BS * rage_scale)
+		var dest := Rect2(sprite_p - Vector2(f.dx, f.dy) * fscale * BS * rage_scale, Vector2(f.w, f.h) * fscale * BS * rage_scale)
 		draw_texture_rect_region(atlas.tex, dest, rect, mod, false)
-		top_h = maxf(float(f.dy), float(f.h) * 0.8) * BS * rage_scale
+		top_h = maxf(float(f.dy), float(f.h) * 0.8) * fscale * BS * rage_scale
 		drawn = true
 	if not drawn:
 		var head := _load_head(String(u.get("head_id", "")))
@@ -12441,6 +12859,7 @@ func _stable_unit_bar_height(u: Dictionary) -> float:
 	var h := 48.0 * BS
 	var atlas := _load_fight(fight_id)
 	if atlas.tex != null and not atlas.frames.is_empty():
+		var fscale: float = float(atlas.get("scale", 1.0))
 		var eff_sf := sf if sf > 0 else maxi(1, atlas.frames.size() / 4)
 		var eff_off := start_off if sf > 0 else 0
 		var atlas_img: Image = atlas.tex.get_image()
@@ -12449,7 +12868,7 @@ func _stable_unit_bar_height(u: Dictionary) -> float:
 			var strip := Rules.fight_strip(fight_id, d, eff_off, eff_sf)
 			var fidx := clampi(strip.x, 0, atlas.frames.size() - 1)
 			var f: Dictionary = atlas.frames[fidx]
-			var fh := maxf(float(f.dy), float(f.h) * 0.8) * BS
+			var fh := maxf(float(f.dy), float(f.h) * 0.8) * fscale * BS
 			if atlas_img != null and int(f.w) > 0 and int(f.h) > 0:
 				var rx := clampi(int(f.x), 0, atlas_img.get_width() - 1)
 				var ry := clampi(int(f.y), 0, atlas_img.get_height() - 1)
@@ -12458,7 +12877,7 @@ func _stable_unit_bar_height(u: Dictionary) -> float:
 				if rw > 0 and rh > 0:
 					var used: Rect2i = atlas_img.get_region(Rect2i(rx, ry, rw, rh)).get_used_rect()
 					if used.size.y > 0:
-						fh = maxf(24.0, (float(f.dy) - float(used.position.y)) * BS)
+						fh = maxf(24.0, (float(f.dy) - float(used.position.y)) * fscale * BS)
 			max_h = maxf(max_h, fh)
 		if max_h > 0.0:
 			h = max_h
@@ -12933,7 +13352,7 @@ static func _load_fight(fight: String) -> Dictionary:
 		return {"tex": null, "frames": []}
 	if _fight_cache.has(fight):
 		return _fight_cache[fight]
-	var entry: Dictionary = {"tex": null, "frames": []}
+	var entry: Dictionary = {"tex": null, "frames": [], "scale": 1.0}
 	var jpath := AssetLoader.resolve("fight/%s.json" % fight)
 	if FileAccess.file_exists(jpath):
 		var f := FileAccess.open(jpath, FileAccess.READ)
@@ -12941,6 +13360,7 @@ static func _load_fight(fight: String) -> Dictionary:
 		f.close()
 		if typeof(parsed) == TYPE_DICTIONARY:
 			entry.frames = parsed.get("frames", [])
+			entry.scale = float(parsed.get("scale", 1.0))
 			var tpath := AssetLoader.resolve("fight/%s.png" % fight)
 			if ResourceLoader.exists(tpath):
 				entry.tex = load(tpath)
@@ -13041,6 +13461,7 @@ static func _load_walk_sheet(u: Dictionary) -> Dictionary:
 			"tex": tex,
 			"dirs": int(pd.get("dirs", 4)),
 			"per_dir": int(pd.get("per_dir", 7)),
+			"scale": float(pd.get("scale", 1.0)),
 			"frames": frames_v,
 		}
 		break
@@ -14058,7 +14479,7 @@ func _open_skill_menu_if_multi() -> void:
 		b.text = "%s%s（%s）" % [mark, String(sk.get("name", "")), sk_lv_tag]
 		b.disabled = int(_actor.get("mp", 0)) < _skill_mp(sk.get("dict", {}), _actor)
 		if b.disabled:
-			b.text += " · 内力不足"
+			b.text += " · 真元不足" if FangyuanSystemScript.is_fangyuan_unit(int(_actor.get("person_id", -1)), _event_base()) else " · 内力不足"
 		b.custom_minimum_size = Vector2(242, 30)
 		b.focus_mode = Control.FOCUS_NONE
 		b.add_theme_font_size_override("font_size", 13)
@@ -14360,6 +14781,7 @@ func _rebuild_allies_from_prep() -> void:
 	units = new_units
 	# 变更出战名单会改变所有人的轻功排名，战场指定起点仍优先。
 	Rules.set_opening_atb(units, _event_base(), _battle_war_id, _opening_rolls)
+	_snap_all_atb_visuals()
 	var forced: Dictionary = SpecialRules.get_rule(_battle_war_id).get("battle_start", {}).get("atb_set", {})
 	for u in units:
 		u["zddh"] = _battle_war_id

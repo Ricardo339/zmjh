@@ -7,6 +7,8 @@ extends RefCounted
 const SAVE_PATH := "user://clear_data.json"
 
 ## 原版 TechTree（src: dream_v2_zh.lua:61886-61915）：29 条解锁链，列索引 0..5 对应 1..6 阶。
+## 隐藏角色（如 684 古月方源）不列入常规科技树，须通过特定彩蛋条件（标准主角姓名栏输入「古月方源」）单独解锁。
+const SECRET_ROLE_IDS := [684]
 const TECH_TREE := [
 	[[4, 72, 569, 572], [565, 570], [2, 3, 564, 567], [1, 568], [566]],
 	[[96, 589], [97, 595], [37], [680]],
@@ -73,6 +75,7 @@ const TIER_OVERRIDES := {
 static var _loaded: bool = false
 static var _cleared_ids: Array[int] = []
 static var _backup_cleared_ids: Array[int] = []
+static var _secret_unlocked_ids: Array[int] = []
 static var _unlock_all: bool = false
 static var _role_tier_cache: Dictionary = {}
 static var _tier1_cache: Dictionary = {}
@@ -101,6 +104,7 @@ static func load_state(force: bool = false) -> void:
 	_loaded = true
 	_cleared_ids.clear()
 	_backup_cleared_ids.clear()
+	_secret_unlocked_ids.clear()
 	_unlock_all = false
 	if not FileAccess.file_exists(SAVE_PATH):
 		return
@@ -125,6 +129,12 @@ static func load_state(force: bool = false) -> void:
 			var pid := int(x)
 			if pid > 0 and not (pid in _backup_cleared_ids):
 				_backup_cleared_ids.append(pid)
+	var sec: Variant = d.get("secret_unlocked_ids", [])
+	if sec is Array:
+		for x in (sec as Array):
+			var pid := int(x)
+			if pid > 0 and not (pid in _secret_unlocked_ids):
+				_secret_unlocked_ids.append(pid)
 
 static func save_state() -> void:
 	var data := {
@@ -132,12 +142,40 @@ static func save_state() -> void:
 		"unlock_all": _unlock_all,
 		"cleared_ids": _cleared_ids,
 		"backup_cleared_ids": _backup_cleared_ids,
+		"secret_unlocked_ids": _secret_unlocked_ids,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f == null:
 		return
 	f.store_string(JSON.stringify(data, "  "))
 	f.close()
+
+static func is_secret_role(pid: int) -> bool:
+	return pid in SECRET_ROLE_IDS
+
+static func is_secret_unlocked(pid: int) -> bool:
+	load_state()
+	return pid in _secret_unlocked_ids
+
+static func unlock_secret(pid: int) -> bool:
+	load_state()
+	if not is_secret_role(pid):
+		return false
+	if pid in _secret_unlocked_ids:
+		return false
+	_secret_unlocked_ids.append(pid)
+	_secret_unlocked_ids.sort()
+	save_state()
+	return true
+
+static func set_secret_unlocked_for_tests(pid: int, enabled: bool) -> void:
+	load_state()
+	if enabled:
+		if not (pid in _secret_unlocked_ids):
+			_secret_unlocked_ids.append(pid)
+	else:
+		_secret_unlocked_ids.erase(pid)
+	save_state()
 
 static func is_unlock_all() -> bool:
 	load_state()
@@ -219,9 +257,11 @@ static func _check_extra_req(cid: int, unlocked: Array[int]) -> bool:
 		return true
 	return true
 
-## 原版 _f3(tid, ClearData.tree1) 判定；若开启了 unlock_all 则一律返回 true。
+## 原版 _f3(tid, ClearData.tree1) 判定；隐藏角色需单独彩蛋解锁（不受一键解锁影响）。
 static func is_unlocked(pid: int) -> bool:
 	load_state()
+	if is_secret_role(pid):
+		return pid in _secret_unlocked_ids
 	if _unlock_all:
 		return true
 	if _tier1_cache.has(pid):
@@ -247,6 +287,8 @@ static func is_unlocked(pid: int) -> bool:
 ## 返回未解锁提示（列出所需前置角色 ID/名；仅在未解锁时用于右栏说明）。
 static func unlock_hint(pid: int, name_lookup: Callable = Callable()) -> String:
 	load_state()
+	if is_secret_role(pid):
+		return "隐藏异界人物（已解锁）" if is_secret_unlocked(pid) else "隐藏人物（在标准主角姓名栏输入「古月方源」解锁）"
 	if is_unlocked(pid):
 		return "已解锁（%d阶）" % role_tier(pid)
 	var fmt := func(id: int) -> String:

@@ -55,12 +55,20 @@ var _sel: Dictionary = {
 	"template": 0, "talent_agility": 0, "clone_pid": 1, "clone_tier": 0,
 	"xx_choice": 0, "weapon_comp": 0,
 }
+var _name_row: Control
 var _name_edit: LineEdit
+var _sex_row: Control
+var _mp_row: Control
+var _secret_banner: PanelContainer
+var _secret_banner_lbl: Label
 var _iq_spin: SpinBox
 var _desc_mode: Label
+var _mp_card_title: Label
 var _desc_mp: Label
 var _desc_hero: Label
+var _awaken_title: Label
 var _awaken_value: Label
+var _special_title: Label
 var _special_value: Label
 var _summary: Label
 var _talent_agility_row: Control
@@ -227,12 +235,16 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	_portrait_sub_label.add_theme_color_override("font_color", UITheme.SW_INK_SOFT)
 	sub_pill.add_child(_portrait_sub_label)
 
-	# 觉醒血量 & 特殊武功双徽章
+	# 觉醒血量 & 特殊武功双徽章（选中古月方源时自动切换为 空窍境界上限 & 本命奇蛊）
 	var badge_grid := VBoxContainer.new()
 	badge_grid.add_theme_constant_override("separation", 6)
 	col.add_child(badge_grid)
-	_awaken_value = _badge_row(badge_grid, "觉醒血量", UITheme.SW_CINNABAR_SOFT, UITheme.SW_CINNABAR)
-	_special_value = _badge_row(badge_grid, "特殊武功", Color(UITheme.SW_CELADON, 0.45), UITheme.SW_INK)
+	var b1 := _badge_row_pair(badge_grid, "觉醒血量", UITheme.SW_CINNABAR_SOFT, UITheme.SW_CINNABAR)
+	_awaken_title = b1[0]
+	_awaken_value = b1[1]
+	var b2 := _badge_row_pair(badge_grid, "特殊武功", Color(UITheme.SW_CELADON, 0.45), UITheme.SW_INK)
+	_special_title = b2[0]
+	_special_value = b2[1]
 
 	var div := ColorRect.new()
 	div.custom_minimum_size = Vector2(0, 1)
@@ -294,21 +306,34 @@ func _build_center_column(parent: HBoxContainer) -> void:
 	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(form)
 
-	# 姓名
-	var name_row := HBoxContainer.new()
-	name_row.add_theme_constant_override("separation", 10)
-	form.add_child(name_row)
+	# 姓名（仅标准主角模式显示；畅想模式自带人物姓名，隐藏此栏；标准模式下输入「古月方源」解锁隐藏人物）
+	_name_row = HBoxContainer.new()
+	(_name_row as HBoxContainer).add_theme_constant_override("separation", 10)
+	form.add_child(_name_row)
 	var name_l := _row_label("姓名")
-	name_row.add_child(name_l)
+	_name_row.add_child(name_l)
 	_name_edit = LineEdit.new()
 	_name_edit.text = str(ContentDB.get_config("Sys.PlayName", "陆离"))
 	_name_edit.max_length = 12
 	_name_edit.custom_minimum_size = Vector2(260, 38)
 	_name_edit.placeholder_text = "输入侠名（默认陆离）"
-	_name_edit.text_changed.connect(func(_t): _refresh())
-	name_row.add_child(_name_edit)
+	_name_edit.text_changed.connect(_on_name_text_changed)
+	_name_row.add_child(_name_edit)
 
-	form.add_child(_choice_row("sex", "性别", SEXES))
+	# 隐藏人物解锁提示条（输入「古月方源」触发解锁时弹出）
+	_secret_banner = PanelContainer.new()
+	_secret_banner.add_theme_stylebox_override("panel", UITheme.sw_card_style(
+		Color(0.84, 0.95, 0.90, 0.96), Color(0.14, 0.56, 0.42, 0.92), 1, 12, 8, 12, 0))
+	_secret_banner_lbl = Label.new()
+	_secret_banner_lbl.add_theme_font_size_override("font_size", 13)
+	_secret_banner_lbl.add_theme_color_override("font_color", Color(0.08, 0.36, 0.26))
+	_secret_banner_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_secret_banner.add_child(_secret_banner_lbl)
+	_secret_banner.hide()
+	form.add_child(_secret_banner)
+
+	_sex_row = _choice_row("sex", "性别", SEXES)
+	form.add_child(_sex_row)
 	form.add_child(_choice_row("hero", "主角", HERO_KINDS))
 	_template_row = _choice_row("template", "武功模板", Game.standard_template_options())
 	form.add_child(_template_row)
@@ -329,7 +354,8 @@ func _build_center_column(parent: HBoxContainer) -> void:
 
 	form.add_child(_choice_row("mode", "模式", Game.mode_options()))
 	form.add_child(_choice_row("diff", "难度", Game.difficulty_options()))
-	form.add_child(_choice_row("mp", "内力性质", Game.mp_type_options()))
+	_mp_row = _choice_row("mp", "内力性质", Game.mp_type_options())
+	form.add_child(_mp_row)
 
 	# Round 94：人物资质直接输入 1..100（去掉四档区间按钮）；加成按原版公式自动匹配
 	var iq_spin_row := HBoxContainer.new()
@@ -461,7 +487,7 @@ func _build_right_column(parent: HBoxContainer) -> void:
 	_desc_mode = _desc_label()
 	mcol.add_child(_desc_mode)
 
-	# 内力说明卡
+	# 内力说明卡（方源自动切换为「空窍真元」说明）
 	var mp_box := PanelContainer.new()
 	mp_box.add_theme_stylebox_override("panel", UITheme.sw_card_style(
 		Color(UITheme.SW_IVORY, 0.88),
@@ -470,11 +496,11 @@ func _build_right_column(parent: HBoxContainer) -> void:
 	var mpcol := VBoxContainer.new()
 	mpcol.add_theme_constant_override("separation", 4)
 	mp_box.add_child(mpcol)
-	var mph := Label.new()
-	mph.text = "内力性质"
-	mph.add_theme_font_size_override("font_size", 14)
-	mph.add_theme_color_override("font_color", UITheme.SW_INK)
-	mpcol.add_child(mph)
+	_mp_card_title = Label.new()
+	_mp_card_title.text = "内力性质"
+	_mp_card_title.add_theme_font_size_override("font_size", 14)
+	_mp_card_title.add_theme_color_override("font_color", UITheme.SW_INK)
+	mpcol.add_child(_mp_card_title)
 	_desc_mp = _desc_label()
 	mpcol.add_child(_desc_mp)
 
@@ -596,18 +622,26 @@ func _populate_clone_options() -> void:
 		if not rid.is_valid_int():
 			continue
 		var pid := int(rid)
-		if pid <= 0 or pid == 615 or not XiangxiangUnlock.is_in_tree(pid):
+		if pid <= 0 or pid == 615:
+			continue
+		var is_sec := XiangxiangUnlock.is_secret_role(pid)
+		if is_sec:
+			if not XiangxiangUnlock.is_secret_unlocked(pid):
+				continue
+		elif not XiangxiangUnlock.is_in_tree(pid):
 			continue
 		var nm := str(rd.get("name", "?"))
 		nm = str(XiangxiangStart.ROLE_ALIAS.get(pid, nm))
 		var tier := XiangxiangUnlock.role_tier(pid)
 		var ul := XiangxiangUnlock.is_unlocked(pid)
-		if ul:
+		if ul and not is_sec:
 			unlocked_cnt += 1
 		var in_tree := XiangxiangUnlock.is_in_tree(pid)
 		var book := int(rd.get("book_affiliation", 99))
-		items.append({"pid": pid, "name": nm, "tier": tier, "unlocked": ul, "in_tree": in_tree, "book": book})
+		items.append({"pid": pid, "name": nm, "tier": tier, "unlocked": ul, "in_tree": in_tree, "book": book, "secret": is_sec})
 	items.sort_custom(func(a, b):
+		if int(a.pid) == 684 or int(b.pid) == 684:
+			return int(a.pid) == 684
 		if bool(a.unlocked) != bool(b.unlocked):
 			return bool(a.unlocked)
 		if bool(a.in_tree) != bool(b.in_tree):
@@ -617,9 +651,12 @@ func _populate_clone_options() -> void:
 		if int(a.book) != int(b.book):
 			return int(a.book) < int(b.book)
 		return int(a.pid) < int(b.pid))
+	var normal_total := 0
 	for it in items:
 		var pid := int(it.pid)
-		var tag := "[%d阶]" % int(it.tier) if bool(it.unlocked) else "[未解锁·%d阶]" % int(it.tier)
+		if not bool(it.secret):
+			normal_total += 1
+		var tag := "[隐藏·异界畅想]" if pid == 684 else ("[%d阶]" % int(it.tier) if bool(it.unlocked) else "[未解锁·%d阶]" % int(it.tier))
 		_clone_ids.append(pid)
 		_clone_option.add_item("%s %d · %s" % [tag, pid, String(it.name)])
 	var def_idx := _clone_ids.find(prev_pid)
@@ -631,7 +668,7 @@ func _populate_clone_options() -> void:
 	if _clone_unlock_label != null:
 		var ua := XiangxiangUnlock.is_unlock_all()
 		var cleared := XiangxiangUnlock.get_cleared_ids().size()
-		_clone_unlock_label.text = ("已开启一键全解锁（畅想共 %d 人）· 可随时点「恢复正常解锁」退回原进度" % items.size()) if ua else ("正常进度：已解锁 %d / %d 人（已通关记录 %d 人）" % [unlocked_cnt, items.size(), cleared])
+		_clone_unlock_label.text = ("已开启一键全解锁（畅想共 %d 人）· 可随时点「恢复正常解锁」退回原进度" % normal_total) if ua else ("正常进度：已解锁 %d / %d 人（已通关记录 %d 人）" % [unlocked_cnt, normal_total, cleared])
 	if _clone_unlock_btn != null:
 		var ua2 := XiangxiangUnlock.is_unlock_all()
 		_clone_unlock_btn.text = "恢复正常解锁" if ua2 else "一键解锁全部"
@@ -672,13 +709,17 @@ func _choice_row(key: String, title: String, options: Array) -> HBoxContainer:
 		var idx: int = i
 		b.pressed.connect(func():
 			_sel[key] = idx
+			if key == "hero" and idx == 0 and _name_edit != null and _name_edit.text.strip_edges() == "古月方源":
+				_name_edit.text = str(ContentDB.get_config("Sys.PlayName", "陆离"))
+			if key == "hero" and idx == 1 and _secret_banner != null and not XiangxiangUnlock.is_secret_unlocked(684):
+				_secret_banner.hide()
 			_refresh())
 		flow.add_child(b)
 		btns.append(b)
 	_choice_buttons[key] = btns
 	return row
 
-func _badge_row(parent: VBoxContainer, title: String, bg: Color, fg: Color) -> Label:
+func _badge_row_pair(parent: VBoxContainer, title: String, bg: Color, fg: Color) -> Array[Label]:
 	var pill := PanelContainer.new()
 	pill.add_theme_stylebox_override("panel", UITheme.sw_card_style(
 		bg, Color(0.769, 0.604, 0.322, 0.40), 1, 12, 6, 12, 0))
@@ -700,7 +741,22 @@ func _badge_row(parent: VBoxContainer, title: String, bg: Color, fg: Color) -> L
 	v.add_theme_color_override("font_color", fg)
 	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(v)
-	return v
+	return [l, v]
+
+func _on_name_text_changed(new_text: String) -> void:
+	if new_text.strip_edges() == "古月方源":
+		var newly := XiangxiangUnlock.unlock_secret(684)
+		_sel["hero"] = 1
+		_sel["clone_pid"] = 684
+		_sel["clone_tier"] = 0
+		_populate_clone_options()
+		var idx684 := _clone_ids.find(684)
+		if idx684 >= 0 and _clone_option != null:
+			_clone_option.select(idx684)
+		if _secret_banner != null and _secret_banner_lbl != null:
+			_secret_banner_lbl.text = "◆ 隐藏人物「古月方源」已解锁！已自动切换至畅想人物，后续可在畅想列表随时选用。" if newly else "◆ 已呼出隐藏人物「古月方源」！"
+			_secret_banner.show()
+	_refresh()
 
 func _desc_label() -> Label:
 	var l := Label.new()
@@ -714,7 +770,8 @@ func _desc_label() -> Label:
 
 ## 组装开局选项快照；觉醒血量与特殊武功填推导值（原版同源公式）。
 func _build_config() -> Dictionary:
-	var nm: String = _name_edit.text.strip_edges()
+	var is_xx_cfg: bool = str(HERO_KINDS[int(_sel["hero"])]) == "畅想"
+	var nm: String = _lookup_role_name(int(_sel.get("clone_pid", 1))) if is_xx_cfg else _name_edit.text.strip_edges()
 	if nm == "":
 		nm = "陆离"
 	var modes: Array = Game.mode_options()
@@ -737,7 +794,7 @@ func _build_config() -> Dictionary:
 		"talent_agility_skill": 138 + int(_sel["talent_agility"]),
 	}
 	if str(cfg.get("hero_kind", "标准")) == "畅想":
-		cfg["clone_pid"] = clampi(int(_sel.get("clone_pid", 1)), 1, 683)
+		cfg["clone_pid"] = clampi(int(_sel.get("clone_pid", 1)), 1, 999)
 		cfg["clone_tier"] = clampi(int(_sel.get("clone_tier", 0)) + 1, 1, 10)
 		cfg["xx_choice"] = clampi(int(_sel.get("xx_choice", 0)) + 1, 1, 3 if cfg.clone_pid == 105 else 5)
 		cfg["weapon_comp"] = clampi(int(_sel.get("weapon_comp", 0)) + 1, 1, 5)
@@ -782,13 +839,21 @@ func _refresh() -> void:
 	]))
 	_portrait_rect.texture = portrait_tex
 	var is_xx: bool = hero_kind == "畅想"
+	var is_fy: bool = is_xx and int(d.get("clone_pid", 0)) == 684
 	if is_xx:
 		_portrait_name_label.text = str(d.get("hero_name", cfg.get("name", "陆离")))
-		_portrait_sub_label.text = "%s · 畅想主角 · %s" % [str(d.get("sex_label", "男")), tpl_name]
+		_portrait_sub_label.text = "男 · 异界隐藏畅想 · 天外之魔" if is_fy else ("%s · 畅想主角 · %s" % [str(d.get("sex_label", "男")), tpl_name])
 	else:
 		_portrait_name_label.text = str(cfg.get("name", "陆离"))
 		_portrait_sub_label.text = "%s · %s主角 · %s" % [str(cfg.get("sex", "男性")), hero_kind, tpl_name]
 
+	# 畅想模式自带角色姓名，取消输入人名栏；古月方源隐藏无关的性别/阶数/兵器补偿/武林内力行
+	if _name_row != null:
+		_name_row.visible = not is_xx
+	if _secret_banner != null and not is_fy:
+		_secret_banner.hide()
+	if _sex_row != null:
+		_sex_row.visible = not is_fy
 	if _template_row != null:
 		_template_row.visible = not is_xx
 	if _clone_row != null:
@@ -796,18 +861,36 @@ func _refresh() -> void:
 	if _clone_unlock_row != null:
 		_clone_unlock_row.visible = is_xx
 	if _clone_tier_row != null:
-		_clone_tier_row.visible = is_xx
+		_clone_tier_row.visible = is_xx and not is_fy
 	if _xx_choice_row != null:
-		_xx_choice_row.visible = is_xx
+		_xx_choice_row.visible = is_xx and not is_fy
 	if _weapon_comp_row != null:
-		_weapon_comp_row.visible = is_xx
+		_weapon_comp_row.visible = is_xx and not is_fy
+	if _mp_row != null:
+		_mp_row.visible = not is_fy
 	_talent_agility_row.visible = (not is_xx) and tpl_no == 10
-	_awaken_value.text = "%s（×%d +%d）" % [
-		str(d.get("awaken_label", "—")),
-		int(d.get("hp_factor", 2)),
-		int(d.get("hp_bonus_flat", 201)),
-	]
-	_special_value.text = str(d.get("special_skill", "—"))
+	if _clone_option != null and is_xx:
+		var sel_idx_sync := _clone_ids.find(int(d.get("clone_pid", 0)))
+		if sel_idx_sync >= 0 and _clone_option.selected != sel_idx_sync:
+			_clone_option.select(sel_idx_sync)
+	if is_fy:
+		if _awaken_title != null:
+			_awaken_title.text = "空窍上限"
+		_awaken_value.text = "五转·紫晶巅峰（六转以下）"
+		if _special_title != null:
+			_special_title.text = "本命奇蛊"
+		_special_value.text = "春秋蝉（光阴回档限3次）"
+	else:
+		if _awaken_title != null:
+			_awaken_title.text = "觉醒血量"
+		_awaken_value.text = "%s（×%d +%d）" % [
+			str(d.get("awaken_label", "—")),
+			int(d.get("hp_factor", 2)),
+			int(d.get("hp_bonus_flat", 201)),
+		]
+		if _special_title != null:
+			_special_title.text = "特殊武功"
+		_special_value.text = str(d.get("special_skill", "—"))
 
 	var team_text: String = "仅主角参战" if bool(d.get("solo_battle", false)) else ("队友可参战（上限 %d 人）" % int(d.get("team_limit", 6)))
 	var rouge_text: String = "开启（战后三选一，十次重置）" if bool(d.get("roguelike", false)) else "关闭"
@@ -816,62 +899,85 @@ func _refresh() -> void:
 	var inner_cap_preview: int = int(Game.preview_inner_cap(cfg, d))
 	var inner_cap_base: int = int(d.get("inner_cap", 2999))
 
+	var mp_name_lbl := "空窍真元" if is_fy else "内力"
+	var mp_attr_lbl := "空窍境界" if is_fy else "内属"
+	var mp_val_text := "一转·青铜真元" if is_fy else mp
 	_attrs_rtl.text = "\n".join([
-		"[color=#60787B]等级[/color] 1    [color=#60787B]资质[/color] [color=#C44536][b]%d[/b][/color]    [color=#60787B]内属[/color] %s" % [int(d.get("iq", 1)), mp],
-		"[color=#60787B]气血[/color] %d    [color=#60787B]内力[/color] %d    [color=#60787B]体力[/color] %d" % [
-			int(d.get("hp_max", 50)), int(d.get("mp_max", 100)), int(d.get("stamina", 100))],
+		"[color=#60787B]等级[/color] 1    [color=#60787B]资质[/color] [color=#C44536][b]%d[/b][/color]    [color=#60787B]%s[/color] %s" % [int(d.get("iq", 1)), mp_attr_lbl, mp_val_text],
+		"[color=#60787B]气血[/color] %d    [color=#60787B]%s[/color] %d    [color=#60787B]体力[/color] %d" % [
+			int(d.get("hp_max", 50)), mp_name_lbl, int(d.get("mp_max", 100)), int(d.get("stamina", 100))],
 		"[color=#60787B]攻击[/color] %d    [color=#60787B]防御[/color] %d    [color=#60787B]轻功[/color] %d" % [
 			int(d.get("atk", 30)), int(d.get("def", 30)), int(d.get("agi", 30))],
-		"[color=#60787B]内力上限（预览）[/color] %d    [color=#60787B]基础段[/color] %d" % [inner_cap_preview, inner_cap_base],
+		"[color=#60787B]%s上限（预览）[/color] %d    [color=#60787B]基础段[/color] %d" % [mp_name_lbl, inner_cap_preview, inner_cap_base],
 		"[color=#60787B]修炼经验系数[/color] ×%.2f" % float(d.get("train_exp_mul", 1.0)),
 		"[color=#60787B]参战[/color] %s" % team_text,
 		"[color=#60787B]肉鸽[/color] %s" % rouge_text,
 	])
 
-	_iq_bound_hint.text = "内力上限（预览）%d（资质基础段 %d，未含加成）· 修炼所需经验系数 ×%.2f" % [
-		inner_cap_preview, inner_cap_base, float(d.get("train_exp_mul", 1.0))]
+	_iq_bound_hint.text = "%s上限（预览）%d（资质基础段 %d，未含加成）· 修炼所需经验系数 ×%.2f" % [
+		mp_name_lbl, inner_cap_preview, inner_cap_base, float(d.get("train_exp_mul", 1.0))]
 
 	# 右栏描述
 	_desc_mode.text = str(MODE_DESC.get(mode, ""))
-	_desc_mp.text = str(MP_DESC.get(mp, ""))
+	if _mp_card_title != null:
+		_mp_card_title.text = "空窍真元（异界体系）" if is_fy else "内力性质"
+	_desc_mp.text = "无武林内力之说，以一转青铜至五转紫晶空窍真元催动凡蛊，天生调和百无禁忌；彻底隔绝武侠秘籍，须凭探索寻蛊、十四天书破转与百蛊淬体成长。" if is_fy else str(MP_DESC.get(mp, ""))
 	var is_debug: bool = OS.get_cmdline_args().has("--debug") or OS.get_cmdline_user_args().has("--debug")
-	if hero_kind == "畅想":
-		_desc_hero.text = ("畅想主角：复制 #%d %s（ClonePerson flag=1 + ROLEVAULE + 专属分支）。" % [
-			int(d.get("clone_pid", 1)), str(d.get("hero_name", ""))]) if is_debug else (
-			"畅想主角：以 %s 的身份展开专属江湖历程。" % str(d.get("hero_name", "")))
-	else:
-		_desc_hero.text = ("标准主角模板：%s（属性按原版 ChooseBZ 写入）。" % tpl_name) if is_debug else ("标准主角模板：%s。" % tpl_name)
 
+	# 关键修正：畅想模式必须将 ctx_base["标准"] 置 0，否则 ContentDB._resolve_talent_key 会误读标准模板 1（盖世神拳）！
 	var talent_name: String = "—"
+	var title_name: String = "—"
 	var talent_lines: Array = []
-	var ctx_base: Dictionary = {"标准": tpl_no, "畅想": int(d.get("clone_pid", 0))}
+	var ctx_base: Dictionary = {"标准": (0 if is_xx else tpl_no), "畅想": (int(d.get("clone_pid", 0)) if is_xx else 0)}
 	if ContentDB != null and ContentDB.has_method("get_talent_name"):
 		talent_name = String(ContentDB.call("get_talent_name", 0, {}, ctx_base))
+	if ContentDB != null and ContentDB.has_method("get_title_name"):
+		title_name = String(ContentDB.call("get_title_name", 0, {}, ctx_base))
 	if ContentDB != null and ContentDB.has_method("get_talent_desc_lines"):
 		var raw_lines: Variant = ContentDB.call("get_talent_desc_lines", 0, {}, ctx_base, false)
 		if raw_lines is Array:
 			talent_lines = raw_lines as Array
 	var tpl_effects_v: Variant = d.get("template_effects", {})
 	var tpl_effects: Dictionary = tpl_effects_v if tpl_effects_v is Dictionary else {}
-	if hero_kind == "畅想":
+	if is_xx:
 		var cpid := int(d.get("clone_pid", 1))
 		var c_tier_true := XiangxiangUnlock.role_tier(cpid)
 		var c_unlocked := XiangxiangUnlock.is_unlocked(cpid)
 		var c_hint := XiangxiangUnlock.unlock_hint(cpid, _lookup_role_name)
-		_talent_title_label.text = "畅想角色 · %s（%d阶）" % [tpl_name, c_tier_true]
 		var mrt: Array = d.get("martial", [0, 0, 0, 0, 0])
 		var mvals := [0, 0, 0, 0, 0]
 		for mi in mini(mrt.size(), 5):
 			mvals[mi] = int(mrt[mi])
 		var status_col := "#1F7A4C" if c_unlocked else "#C44536"
-		_talent_rtl.text = "[color=#1C6A96][b]【克隆人物】[/b][/color]#%d %s　阶数 %d（默认 %d阶）\n[color=%s][b]【解锁状态】[/b]%s[/color]\n[color=#1C6A96][b]【兵器值】[/b][/color]拳掌 %d / 指法 %d / 御剑 %d / 耍刀 %d / 奇兵 %d" % [
-			cpid, tpl_name, int(cfg.get("clone_tier", 1)), c_tier_true,
-			status_col, c_hint,
-			mvals[0], mvals[1], mvals[2], mvals[3], mvals[4]]
+		if is_fy:
+			_talent_title_label.text = "异界隐藏人物 · 古月方源"
+			_desc_hero.text = "称号：天外之魔（炼天魔尊 / 大爱仙尊） · 天赋：%s" % talent_name
+			var fy_parts: PackedStringArray = PackedStringArray([
+				"[color=#1F7A4C][b]【隐藏解锁】[/b]已解锁 · 异界破界硬核线（无常规存档，春秋蝉限三次光阴锚点）[/color]",
+				"[color=#1C6A96][b]【称号态】[/b][/color]常态·天外之魔 ｜ 品德≤40·炼天魔尊 ｜ 品德≥70·大爱仙尊",
+				"",
+			])
+			if not talent_lines.is_empty():
+				fy_parts.append(_lua_lines_to_bbcode(talent_lines))
+			_talent_rtl.text = "\n".join(fy_parts)
+		else:
+			_talent_title_label.text = "畅想角色 · %s（%d阶）" % [tpl_name, c_tier_true]
+			var t_disp := title_name if not title_name.is_empty() else "—"
+			_desc_hero.text = ("称号：%s · 天赋：%s（#%d %s）" % [t_disp, talent_name, cpid, tpl_name]) if is_debug else ("称号：%s · 天赋：%s" % [t_disp, talent_name])
+			var xx_parts: PackedStringArray = PackedStringArray([
+				"[color=%s][b]【解锁状态】[/b]%s[/color]" % [status_col, c_hint],
+				"[color=#1C6A96][b]【兵器值】[/b][/color]拳掌 %d / 指法 %d / 御剑 %d / 耍刀 %d / 奇兵 %d" % [
+					mvals[0], mvals[1], mvals[2], mvals[3], mvals[4]],
+			])
+			if not talent_lines.is_empty():
+				xx_parts.append("")
+				xx_parts.append(_lua_lines_to_bbcode(talent_lines))
+			_talent_rtl.text = "\n".join(xx_parts)
 		if _start_btn != null:
 			_start_btn.disabled = not c_unlocked
 			_start_btn.text = "开始闯荡江湖" if c_unlocked else "该角色未解锁（可一键解锁）"
 	else:
+		_desc_hero.text = ("标准主角模板：%s（属性按原版 ChooseBZ 写入）。" % tpl_name) if is_debug else ("标准主角模板：%s。" % tpl_name)
 		if _start_btn != null:
 			_start_btn.disabled = false
 			_start_btn.text = "开始闯荡江湖"

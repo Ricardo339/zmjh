@@ -3,6 +3,8 @@ extends Node
 
 const XiangxiangStart := preload("res://scripts/data/xiangxiang_start.gd")
 const BattleRules := preload("res://scripts/battle/battle_rules.gd")
+const FangyuanSystemScript := preload("res://scripts/data/fangyuan_system.gd")
+const FangyuanStoryScript := preload("res://scripts/events/fangyuan_story.gd")
 
 signal settings_changed
 signal scene_transition_finished
@@ -322,6 +324,8 @@ func special_skill_for_iq(iq: int, pid: int = 0) -> String:
 
 ## 畅想主角觉醒血量显示/倍率（GAME_START1 L3357-3397，仅用于面板展示与倍率预览）。
 func _xx_awaken(pid: int, diff_no: int, tier: int) -> Array:
+	if pid == FangyuanSystemScript.PID:
+		return ["双倍", 2, 201]
 	if pid == 143:
 		return ["加201", 2, 201]
 	if pid in [5, 15, 27, 57, 66, 85, 114, 155, 592, 596, 624, 679, 680, 585]:
@@ -476,7 +480,7 @@ func apply_new_game(cfg: Dictionary) -> void:
 	return_main_label = ""
 	pending_submap_pos = NEW_GAME_POS
 	pending_submap_dir = -1
-	pending_opening_event = NEW_GAME_EVENT_ID
+	pending_opening_event = FangyuanStoryScript.OPENING_EVENT_ID if (str(cfg.get("hero_kind", "标准")) == "畅想" and int(new_game_derived.get("clone_pid", 0)) == FangyuanSystemScript.PID) else NEW_GAME_EVENT_ID
 	pending_new_game = true
 	pending_enter_trigger = false
 	# 新档：事件运行时状态与江湖时间从头开始

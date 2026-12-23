@@ -61,6 +61,10 @@ func _draw() -> void:
 	if not map_view.data.is_submap:
 		_draw_main_map_signs(cam_center, vp)
 
+	# 1b. 古月方源专属「异蛊灵机」探索光球（常驻可见，不受 F2 调试开关隐藏）
+	if map_view.data.is_submap:
+		_draw_fangyuan_gu_orbs(cam_center, vp)
+
 	# 2. 事件槽调试标记（F2 开关）
 	if not map_view.show_events:
 		return
@@ -81,6 +85,33 @@ func _draw() -> void:
 		var color: Color = {"active": UITheme.SW_BRASS_LIGHT, "item": Color(0.18, 0.44, 0.62), "pass": UITheme.SW_CELADON_DEEP}[kind]
 		draw_colored_polygon(pts, color)
 		draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Color(0, 0, 0, 0.7), 1.5)
+
+func _draw_fangyuan_gu_orbs(cam_center: Vector2, vp: Vector2) -> void:
+	var font := UITheme.load_font()
+	if font == null:
+		font = ThemeDB.fallback_font
+	var t := float(Time.get_ticks_msec()) * 0.004
+	var pulse := 0.78 + 0.22 * sin(t)
+	for e in map_view.events:
+		if not (e is Dictionary) or not bool((e as Dictionary).get("fangyuan_gu", false)):
+			continue
+		var x := int(e.get("x", 0))
+		var y := int(e.get("y", 0))
+		if not map_view.data.in_bounds(x, y):
+			continue
+		var world := map_view.cell_anchor(x, y)
+		var center := world - cam_center + vp * 0.5 + Vector2(0, -18.0 - 4.0 * sin(t * 1.3))
+		# 外层幽翠灵晕 + 核心青金蛊芒
+		draw_circle(center, 18.0 * pulse, Color(0.18, 0.76, 0.56, 0.22))
+		draw_circle(center, 11.0 * pulse, Color(0.32, 0.90, 0.68, 0.45))
+		draw_circle(center, 5.5, Color(0.88, 1.0, 0.92, 0.95))
+		draw_arc(center, 14.0, 0.0, TAU, 24, Color(0.85, 0.72, 0.36, 0.80), 1.4, true)
+		var tag := "◆ 异蛊灵机(%d转)" % int(e.get("gu_rank", 1))
+		var tw := font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 14.0
+		var box := Rect2(center.x - tw * 0.5, center.y - 38.0, tw, 22.0)
+		draw_rect(box, Color(0.08, 0.17, 0.16, 0.88), true)
+		draw_rect(box, Color(0.78, 0.65, 0.34, 0.88), false, 1.2)
+		draw_string(font, Vector2(box.position.x + 7.0, box.position.y + 15.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.84, 0.98, 0.90))
 
 func _draw_main_map_signs(cam_center: Vector2, vp: Vector2) -> void:
 	_ensure_main_labels()

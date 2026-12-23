@@ -25,6 +25,7 @@ const WarTable := preload("res://scripts/battle/war_table.gd")
 const SpecialRules := preload("res://scripts/battle/battle_special_rules.gd")
 const RogueSystemScript := preload("res://scripts/data/rogue_system.gd")
 const RogueSelectionPanelScript := preload("res://scripts/ui/rogue_selection_panel.gd")
+const FangyuanSystemScript := preload("res://scripts/data/fangyuan_system.gd")
 const BATTLE_SCENE := "res://scenes/battle.tscn"
 const ITEM_REVIVE_PILL := 96          # 生生造化丹（ReBattle 失败后再战消耗，src: 31611-31615）
 const TEAM_NUM := 15                  # CC.TeamNum
@@ -78,6 +79,8 @@ static func _war_main(runner: Object, fname: String, warid: int, isexp: int) -> 
 	await _run_post_war_rogue(ctx, warid, outcome)
 	_apply_post_war_autosave(ctx, warid, outcome)
 	var win := bool(outcome.get("win", false))
+	if FangyuanSystemScript.is_fangyuan(ctx.base):
+		FangyuanSystemScript.on_battle_finished(ctx, win)
 	var notes: String = String(built.get("note", ""))
 	var detail := "%s → %s（%s）" % [
 		label, "胜利" if win else ("平局" if int(outcome.get("outcome", 0)) == 3 else "失败"),
@@ -138,6 +141,8 @@ static func _rebattle(runner: Object, warid: int, isexp: int) -> Dictionary:
 	await _run_post_war_rogue(ctx, warid, outcome)
 	_apply_post_war_autosave(ctx, warid, outcome)
 	var win := bool(outcome.get("win", false))
+	if FangyuanSystemScript.is_fangyuan(ctx.base):
+		FangyuanSystemScript.on_battle_finished(ctx, win)
 	var note := String(first.get("note", ""))
 	return {"ok": true, "plane": PLANE_LOGIC, "value": win,
 		"detail": "%s → 消耗生生造化丹（物品 96）再战 %s" % [label, "胜利" if win else "失败"],

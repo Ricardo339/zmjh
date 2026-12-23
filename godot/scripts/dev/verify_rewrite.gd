@@ -556,9 +556,9 @@ func _check_content (db) -> Dictionary:
 	for s in db.get_scenes ():
 		ev_total += db.get_events (str (s.get ("block", ""))).size ()
 	out ["event_slots"] = ev_total
-	_ok ("B1", "items=332", out ["items"] == 332, str (out ["items"]))
-	_ok ("B2", "skills=182", out ["skills"] == 182, str (out ["skills"]))
-	_ok ("B3", "roles=684", out ["roles"] == 684, str (out ["roles"]))
+	_ok ("B1", "items=348", out ["items"] == 348, str (out ["items"]))
+	_ok ("B2", "skills=196", out ["skills"] == 196, str (out ["skills"]))
+	_ok ("B3", "roles=685", out ["roles"] == 685, str (out ["roles"]))
 	_ok ("B4", "scenes=131 / maps_meta=132", out ["scenes"] == 131 and out ["maps_meta"] == 132,
 		"%d / %d" % [out ["scenes"], out ["maps_meta"]])
 	_ok ("B5", "事件槽 3139", ev_total == 3139, str (ev_total))
@@ -17560,7 +17560,7 @@ func _probe_v2_polish () -> void:
 		var crow: Control = ng_panel.get ("_clone_row")
 		var trow: Control = ng_panel.get ("_template_row")
 		var cfg_p: Dictionary = ng_panel.call ("_build_config")
-		xx_panel_ok = panel_clone_opts == 217 and crow != null and crow.visible and trow != null and not trow.visible and int (cfg_p.get ("clone_pid", 0)) == 592 and str (cfg_p.get ("hero_kind", "")) == "畅想"
+		xx_panel_ok = (panel_clone_opts in [217, 218]) and crow != null and crow.visible and trow != null and not trow.visible and int (cfg_p.get ("clone_pid", 0)) == 592 and str (cfg_p.get ("hero_kind", "")) == "畅想"
 
 
 		ng_panel.queue_free ()
@@ -20631,7 +20631,7 @@ func _probe_r98_xiang (db: Node, _br_script: Script, st: Dictionary) -> void:
 		var war: Dictionary = await runner.call_op (16, [pid])
 		if not ok or war.value:
 			failures.append (pid)
-	_probe_assert (roles == 682 and failures.is_empty (), "v2_r98_xiang_roles", str ([roles, failures]), st)
+	_probe_assert (roles == 683 and failures.is_empty (), "v2_r98_xiang_roles", str ([roles, failures]), st)
 	var checks := true
 	ctx.status = 4
 	ctx.base["标准"] = 0

@@ -8,6 +8,7 @@ const DialogueTextParser := preload("res://scripts/ui/dialogue_text_parser.gd")
 const BattleRules := preload("res://scripts/battle/battle_rules.gd")
 const TalentDetailPopupScript := preload("res://scripts/ui/talent_detail_popup.gd")
 const RogueSystemScript := preload("res://scripts/data/rogue_system.gd")
+const FangyuanSystemScript := preload("res://scripts/data/fangyuan_system.gd")
 
 signal save_requested
 signal load_requested
@@ -996,12 +997,15 @@ func _populate_topbar() -> void:
 	var hp_m := maxi(1, _attr_int(h, "生命最大值", 1))
 	var mp_v := _attr_int(h, "内力")
 	var mp_m := maxi(1, _attr_int(h, "内力最大值", 1))
-	_who_title.text = "%s%sLv.%d · 气血 %d/%d · 内力 %d/%d · 资质 %d" % [
+	var ctx_fy: EventContext = Game.event_ctx if Game != null else null
+	var is_fy_hero: bool = ctx_fy != null and FangyuanSystemScript.is_fangyuan_unit(_selected_pid, ctx_fy.base)
+	var mp_tag_str := "空窍真元" if is_fy_hero else "内力"
+	_who_title.text = "%s%sLv.%d · 气血 %d/%d · %s %d/%d · 资质 %d" % [
 		title_str + " · " if not title_str.is_empty() and title_str != "—" else "",
 		sex_text + " · " if sex_text != "" else "",
-		lv, hp_v, hp_m, mp_v, mp_m, _attr_int(h, "资质")]
+		lv, hp_v, hp_m, mp_tag_str, mp_v, mp_m, _attr_int(h, "资质")]
 	var mp_lbl := _inner_type_label(h)
-	_mp_seal_char.text = mp_lbl.substr(0, 1) if not mp_lbl.is_empty() else "和"
+	_mp_seal_char.text = "蛊" if is_fy_hero else (mp_lbl.substr(0, 1) if not mp_lbl.is_empty() else "和")
 	var fp := int(h.get("free_points", 0))
 	if fp > 0:
 		_who_fp_badge.text = "✦ 可分配属性 %d 点" % fp
@@ -1056,6 +1060,37 @@ func _sync_rogue_bar() -> void:
 		_rogue_bar_row.remove_child(c)
 		c.queue_free()
 	var ctx: EventContext = Game.event_ctx if Game != null else null
+	if ctx != null and FangyuanSystemScript.is_fangyuan(ctx.base):
+		_rogue_bar_wrap.visible = true
+		var font_fy: Font = UITheme.load_font()
+		var p0_fy: Dictionary = ctx.person(0)
+		var fy_cap := Label.new()
+		fy_cap.text = "异界蛊师状态："
+		fy_cap.add_theme_font_override("font", font_fy)
+		fy_cap.add_theme_font_size_override("font_size", 13)
+		fy_cap.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
+		_rogue_bar_row.add_child(fy_cap)
+		var fy_pill := PanelContainer.new()
+		fy_pill.add_theme_stylebox_override("panel", UITheme.sw_pill_style(
+			Color(0.11, 0.25, 0.22, 0.92), UITheme.SW_BRASS_LIGHT, 1, 10, 2))
+		var fyl := Label.new()
+		fyl.text = FangyuanSystemScript.hud_summary(ctx.base, p0_fy)
+		fyl.add_theme_font_override("font", font_fy)
+		fyl.add_theme_font_size_override("font_size", 12)
+		fyl.add_theme_color_override("font_color", UITheme.SW_IVORY_PURE)
+		fy_pill.add_child(fyl)
+		_rogue_bar_row.add_child(fy_pill)
+		var gu_pill := PanelContainer.new()
+		gu_pill.add_theme_stylebox_override("panel", UITheme.sw_pill_style(
+			Color(UITheme.SW_CELADON, 0.28), UITheme.SW_CELADON_DEEP, 1, 9, 2))
+		var gul := Label.new()
+		gul.text = "凡蛊 %d/15 · 天书 %d/14" % [FangyuanSystemScript.count_mortal_gu(ctx), FangyuanSystemScript.count_books(ctx)]
+		gul.add_theme_font_override("font", font_fy)
+		gul.add_theme_font_size_override("font_size", 12)
+		gul.add_theme_color_override("font_color", UITheme.SW_INK)
+		gu_pill.add_child(gul)
+		_rogue_bar_row.add_child(gu_pill)
+		return
 	if ctx == null or not RogueSystemScript.is_rogue_mode(ctx.base):
 		_rogue_bar_wrap.visible = false
 		return
@@ -2202,7 +2237,11 @@ func _populate_attr() -> void:
 	var cond_col := VBoxContainer.new()
 	cond_col.add_theme_constant_override("separation", 10)
 	cond_card.add_child(cond_col)
-	_kv_row(cond_col, "内力性质", _inner_type_label(h), UITheme.SW_INK)
+	var ctx_c: EventContext = Game.event_ctx if Game != null else null
+	var is_fy_c: bool = ctx_c != null and FangyuanSystemScript.is_fangyuan_unit(_selected_pid, ctx_c.base)
+	_kv_row(cond_col, "空窍境界" if is_fy_c else "内力性质",
+		FangyuanSystemScript.rank_name(FangyuanSystemScript.current_rank(ctx_c.base)) if is_fy_c else _inner_type_label(h),
+		UITheme.SW_INK)
 	_kv_row(cond_col, "当前经验", str(_attr_int(h, "经验")), UITheme.SW_BRASS)
 	_kv_row(cond_col, "资质", str(_attr_int(h, "资质")), UITheme.SW_INK)
 	_stat_bar_cell(cond_col, "受伤程度", _attr_int(h, "受伤程度", 0), 100, UITheme.SW_CINNABAR)

@@ -107,6 +107,9 @@ static func person_bj(p: Dictionary, opts: Dictionary, rules: GDScript) -> int:
 	if rules.match_id(pid, 579, base) and int(p.get("dbzt", 0)) > 0 and raging:
 		rate = 100
 	var result := clampi(int(rate), 1, 100)
+	if int(base.get("畅想", -1)) == 684:
+		const FY := preload("res://scripts/data/fangyuan_system.gd")
+		result += FY.crit_rate_delta(p, base)
 	return clampi(result + int(opts.get("gf_crit_add", 0)), 1, 100)
 
 ## Person_BS（49301–49436）；结果为暴击增伤百分点。

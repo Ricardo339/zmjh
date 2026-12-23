@@ -18,6 +18,7 @@ extends RefCounted
 ##   4) Cls / ShowScreen / FillColor / ShowSlow / 昏迷动画等纯演出调用省略（不改数据）。
 
 var ut: Variant
+const FangyuanSystemScript := preload("res://scripts/data/fangyuan_system.gd")
 
 const KF_NUM := 12
 ## CC.Shemale（src: dream_v2_zh.lua:58306）
@@ -70,6 +71,9 @@ func run(id: int) -> Dictionary:
 	if pid < 0:
 		return _fail("队伍第 %d 槽为空，无法确定修炼者" % r)
 	var pname: String = ut.ctx.person_name(pid)
+	if FangyuanSystemScript.is_fangyuan_unit(pid, ut.ctx.base):
+		await ut.draw_box("异界武林法门与空窍真元格格不入，古月方源无法修炼武侠秘籍「%s」！（请通过探索与天书收集凡蛊解锁蛊术）" % name)
+		return _ret(true, 0, "古月方源隔绝武侠体系，无法修炼「%s」" % name)
 
 	# ---- src: 28693-28772：混元功 + 纯阳无极功 → 混元无极功（r==1、id 68/76）----
 	# 原版先查 JY.Wugong[177]["未知1"]；当 id 既非 68 也非 76 时无论该判定结果都汇入 label_84，

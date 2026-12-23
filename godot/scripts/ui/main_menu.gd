@@ -7,7 +7,8 @@ const SaveLoadPanelScript := preload("res://scripts/ui/save_load_panel.gd")
 const AchievementPanelScript := preload("res://scripts/ui/achievement_panel.gd")
 const ReplayPanelScript := preload("res://scripts/ui/replay_panel.gd")
 const BossRushPanelScript := preload("res://scripts/ui/boss_rush_panel.gd")
-const APP_VERSION := "v1.1.0"
+const FangyuanSystemScript := preload("res://scripts/data/fangyuan_system.gd")
+const APP_VERSION := "v1.1.3"
 
 var settings_panel: Control
 var save_load_panel: Control
@@ -151,6 +152,8 @@ func _build_menu() -> void:
 	col.add_child(_spacer(14))
 
 	_add_menu_button(col, "开始新游戏", "", _on_new_game, true)
+	if FangyuanSystemScript.has_exit_suspend():
+		_add_menu_button(col, "续行 · 古月方源", "铁人休眠暂存（读取后销毁）", _on_resume_fangyuan, false)
 	_add_menu_button(col, "继续游戏", _continue_hint(), _on_continue, false)
 	_add_menu_button(col, "黄粱惊梦", "单人肉鸽八连战", _on_boss_rush, false)
 	_add_menu_button(col, "开场动画", "", _on_play_op, false)
@@ -281,8 +284,17 @@ func _on_continue() -> void:
 			save_load_panel = SaveLoadPanelScript.new()
 			add_child(save_load_panel)
 		save_load_panel.open("load")
+	elif FangyuanSystemScript.has_exit_suspend():
+		_on_resume_fangyuan()
 	else:
 		_flash("暂无存档，请先开始新游戏")
+
+func _on_resume_fangyuan() -> void:
+	var payload: Dictionary = FangyuanSystemScript.consume_exit_suspend()
+	if payload.is_empty():
+		_flash("铁人休眠暂存不存在或已消耗")
+		return
+	Game.apply_save_payload(payload, true)
 
 func _on_settings() -> void:
 	if settings_panel == null:

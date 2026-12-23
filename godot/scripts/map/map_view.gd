@@ -537,7 +537,53 @@ func _draw_tile(id: int, x: int, y: int, is_player: bool) -> void:
 	draw_texture_rect_region(tex, dest, frame.rect, Color(1, 1, 1, 1), false)
 
 func _draw_item(it: Dictionary) -> void:
+	if int(it.layer) == 3 and not player_on_ship and _draw_custom_hero_walk():
+		return
 	_draw_tile(int(it.id), int(it.x), int(it.y), int(it.layer) == 3)
+
+## 古月方源等拥有独立 walk<id>.png 的特殊畅想主角：在大地图与子地图直接渲染专属玄袍行走图。
+func _draw_custom_hero_walk() -> bool:
+	if Game == null or Game.event_ctx == null:
+		return false
+	if int(Game.event_ctx.base.get("畅想", -1)) != 684:
+		return false
+	var sheet: Dictionary = _load_walk_sheet("684", 0)
+	if sheet.is_empty():
+		return false
+	var tex: Texture2D = sheet.get("tex", null) as Texture2D
+	if tex == null:
+		return false
+	var frames_v: Variant = sheet.get("frames", [])
+	if not (frames_v is Array) or (frames_v as Array).is_empty():
+		return false
+	var frames: Array = frames_v
+	var dirs: int = maxi(1, int(sheet.get("dirs", 4)))
+	var per_dir: int = maxi(1, int(sheet.get("per_dir", 7)))
+	var hdir: int = clampi(player_dir, 0, dirs - 1)
+	var hstep: int = clampi(player_step, 0, per_dir - 1)
+	var idx: int = clampi(hdir * per_dir + hstep, 0, frames.size() - 1)
+	var frame: Dictionary = frames[idx] as Dictionary
+	var rect := Rect2(
+		float(frame.get("x", 0)), float(frame.get("y", 0)),
+		float(frame.get("w", 0)), float(frame.get("h", 0)))
+	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return false
+	var f0: Dictionary = frames[0] as Dictionary
+	var base_h: float = float(f0.get("dy", f0.get("h", rect.size.y)))
+	if base_h <= 1.0:
+		base_h = rect.size.y
+	var hero_h: float = _hero_logical_height()
+	var is_sub: bool = data != null and data.is_submap
+	# 原生 1x 像素精灵（~50..72px）在子图上按精确 1.0 倍绘制，保证每个像素点与周边 NPC/地砖 1:1 严格对齐无锯齿拉伸
+	var fscale: float = 1.0
+	if is_sub:
+		if base_h > 76.0 or base_h < 42.0:
+			fscale = 60.0 / maxf(1.0, base_h)
+	else:
+		fscale = hero_h / maxf(1.0, base_h)
+	var anchor_off := Vector2(float(frame.get("dx", 0)), float(frame.get("dy", 0)))
+	draw_texture_rect_region(tex, Rect2(player_world - anchor_off * fscale * S, rect.size * fscale * S), rect, Color(1, 1, 1, 1), false)
+	return true
 
 ## 取（并缓存）事件槽精灵：优先 event_sprites.json，未命中则回退当前子图 smap 图集（cp >> 1）。
 ## 图集尚未就绪（data == null or atlas == null）时不写 null 缓存，防止过早污染缓存。

@@ -3,6 +3,7 @@
 ## 61967-62057 ROLEVAULE。只读 roles.json，不写回任何只读数据。
 extends RefCounted
 
+const FangyuanSystemScript := preload("res://scripts/data/fangyuan_system.gd")
 const MARTIAL := ["拳掌功夫", "指法技巧", "御剑能力", "耍刀技巧", "特殊兵器"]
 
 ## CC.ROLEVAULE（src: dream_v2_zh.lua:61967-62057），值为 [拳,指,剑,刀,特,起始清空武功格]；
@@ -203,7 +204,7 @@ static func apply_specials(jy: Dictionary, pid: int, cfg: Dictionary, hero_name:
 	var c1 := clampi(cint(cfg, "xx_choice", 1), 1, 5)
 	var c2 := clampi(cint(cfg, "xx_choice2", 1), 1, 5)
 	# 兵器值补偿（Lua 2531-2553）
-	if pid != 76:
+	if pid != 76 and pid != FangyuanSystemScript.PID:
 		var mx := 0
 		var total := 0
 		for k in MARTIAL:
@@ -372,6 +373,24 @@ static func apply_specials(jy: Dictionary, pid: int, cfg: Dictionary, hero_name:
 	elif pid == 556:
 		jy["专用1"] = 100
 		jy["专用2"] = 399
+	elif pid == FangyuanSystemScript.PID:
+		# 古月方源：破界坠落，满身蛊虫尽失，一转青铜空窍真元（无内属冲突、禁武侠秘籍）
+		jy["姓名"] = "古月方源"
+		jy["外号"] = "天外之魔"
+		jy["生命"] = 60
+		jy["生命最大值"] = 60
+		jy["内力"] = 120
+		jy["内力最大值"] = 120
+		jy["攻击力"] = 36
+		jy["防御力"] = 34
+		jy["轻功"] = 36
+		jy["品德"] = 35
+		jy["内力性质"] = 2
+		jy["指法技巧"] = 65
+		jy["特色指令"] = 1
+		jy["畅想分阶"] = 1
+		for s_fy in range(1, 13):
+			_clear_skill(jy, s_fy)
 	if pid == 26:
 		jy["内力性质"] = 3
 	if pid == 683:
@@ -491,7 +510,7 @@ static func hero_row_from_jy(jy: Dictionary, src_row: Dictionary) -> Dictionary:
 
 ## 应用 ClonePerson + ROLEVAULE + 专属分支，返回 {patch, jy, extra, sex_label}。
 static func build_hero(cfg: Dictionary, base_hero: Dictionary, base_jy: Dictionary) -> Dictionary:
-	var pid := clampi(cint(cfg, "clone_pid", 1), 1, 683)
+	var pid := clampi(cint(cfg, "clone_pid", 1), 1, 999)
 	var db := _content_db()
 	var src_row: Dictionary = {}
 	if db != null and db.has_method("get_role"):
@@ -587,10 +606,13 @@ static func apply_to_context(ctx: Variant, der: Dictionary) -> void:
 			(pv3 as Dictionary)["畅想分阶"] = tier
 	if ctx.persons.has(0):
 		(ctx.persons[0] as Dictionary)["畅想分阶"] = tier
+	if pid == FangyuanSystemScript.PID:
+		FangyuanSystemScript.init_new_run(ctx)
+		FangyuanSystemScript.sync_fangyuan_state(ctx)
 
 ## 面板实时预览用：返回一级模板数值 + 初始化角色名/头像。
 static func preview_stats(cfg: Dictionary) -> Dictionary:
-	var pid := clampi(cint(cfg, "clone_pid", 1), 1, 683)
+	var pid := clampi(cint(cfg, "clone_pid", 1), 1, 999)
 	var db := _content_db()
 	var src_row: Dictionary = {}
 	if db != null and db.has_method("get_role"):

@@ -5,6 +5,7 @@
 extends Node
 
 const BattleRules := preload("res://scripts/battle/battle_rules.gd")
+const FangyuanSystemScript := preload("res://scripts/data/fangyuan_system.gd")
 const CONTENT_DIR := "res://assets/content/"
 const TODO_USER := "TODO_USER"
 
@@ -362,6 +363,8 @@ func get_talent_name(pid: int, person_dict: Dictionary = {}, ctx_base: Dictionar
 
 ## 取人物称号 / 外号（对齐原版状态面板称号逻辑：标准/特殊/畅想/普通人物外号）。
 func get_title_name(pid: int, person_dict: Dictionary = {}, ctx_base: Dictionary = {}) -> String:
+	if FangyuanSystemScript.is_fangyuan_unit(pid, ctx_base):
+		return FangyuanSystemScript.dynamic_title(person_dict, ctx_base)
 	if pid == 0 and int(ctx_base.get("标准", 0)) > 0:
 		return "觉醒之苍龙" if int(person_dict.get("六如觉醒", 0)) > 0 else "江湖小虾米"
 	if pid == 0 and int(ctx_base.get("特殊", 0)) > 0:

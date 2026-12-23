@@ -28,6 +28,8 @@ const DIR_X: Array[int] = [0, 1, -1, 0]
 const DIR_Y: Array[int] = [-1, 0, 0, 1]
 
 const EVENTS_JSON := "res://assets/content/events_real.json"
+const FangyuanSystemScript := preload("res://scripts/data/fangyuan_system.gd")
+const FangyuanStoryScript := preload("res://scripts/events/fangyuan_story.gd")
 const COMPASS_PID := 683
 const COMPASS_ASK := "ｎ哥哥，这罗盘似乎还可以占卜吉凶，倘若是你的话，你认为什么最重要呢？"
 const COMPASS_ASK_SELF := "到底什么最重要呢？"
@@ -43,6 +45,10 @@ func setup(host: Variant) -> void:
 	ut = host
 
 func run(id: int) -> Dictionary:
+	if id == FangyuanSystemScript.ITEM_CICADA:
+		return await _item_347_cicada()
+	if FangyuanSystemScript.is_mortal_gu(id):
+		return await _item_mortal_gu(id)
 	if id == 326 and ut.base_get("模式", 0) > 1:
 		return await _item_326_mode_gt1()
 	var prefix: String = ""
@@ -56,6 +62,98 @@ func run(id: int) -> Dictionary:
 		var tail: String = String(out.get("note", ""))
 		out["note"] = prefix if tail == "" else prefix + "；" + tail
 	return out
+
+# ------------------------------------------------------------------ id == 347（春秋蝉）& 332..346（凡蛊）
+
+func _item_mortal_gu(id: int) -> Dictionary:
+	var def: Dictionary = FangyuanSystemScript.GU_DEFS.get(id, {})
+	var gname: String = String(def.get("name", ut.thing_name(id)))
+	var rank: int = int(def.get("rank", 1))
+	var sid: int = int(def.get("skill_id", 0))
+	var desc: String = String(ut.thing(id).get("物品说明", ""))
+	if FangyuanSystemScript.is_fangyuan_ctx(ut.ctx):
+		FangyuanSystemScript.sync_fangyuan_state(ut.ctx)
+		var sk_txt := "战斗中可凭空窍真元直接催动对应蛊术" if sid > 0 else "已常驻温养于空窍中，持续提供被动增益"
+		await ut.draw_box("【%d转凡蛊 · %s】\n%s\n当前空窍：%s（%s）" % [
+			rank, gname, desc, FangyuanSystemScript.rank_name(FangyuanSystemScript.current_rank(ut.ctx.base)), sk_txt])
+		return {"ok": true, "value": 1, "note": "检视凡蛊「%s」并同步空窍蛊术" % gname}
+	await ut.draw_box("奇虫「%s」散发着异界灵气，寻常武林中人无从催动。" % gname)
+	return {"ok": true, "value": 0, "note": "非方源无法催动蛊虫「%s」" % gname}
+
+func _item_347_cicada() -> Dictionary:
+	if not FangyuanSystemScript.is_fangyuan_ctx(ut.ctx):
+		await ut.draw_box("一只黯淡沉睡的青金奇蝉，似乎只认异界天外之魔为主。")
+		return {"ok": true, "value": 0, "note": "非方源无法催动春秋蝉"}
+	var rem: int = FangyuanSystemScript.remaining_cicada_inscriptions(ut.ctx.base)
+	var has_anc: bool = FangyuanSystemScript.has_active_anchor(ut.ctx.base)
+	var curse: int = int(ut.ctx.base.get("黑棺厄运", 0))
+	var hw: int = int(ut.ctx.base.get("天意狙击战数", 0))
+	var can_break: bool = FangyuanStoryScript.is_break_world_ready(ut.ctx)
+	var summary := "【本命奇蛊 · 春秋蝉】*剩余刻录次数：%d / %d　|　当前光阴锚点：%s*黑棺厄运：%d 层　|　天意狙击：余 %d 战*提示：刻录光阴锚点消耗 1 次次数；逆转光阴将销毁当前锚点并触发反噬（双率-5%/层、3战天意狙击、银两折半，绝不永久削减攻防血元）。" % [
+		rem, FangyuanSystemScript.MAX_CICADA_USES, "已刻录" if has_anc else "无", curse, hw]
+	var opts: Array = [
+		"刻录光阴锚点（余%d次）" % rem,
+		"催动光阴逆转（回档）" if has_anc else "无锚点可回溯",
+		"审视破界推演（凡蛊 / 天书进度）",
+	]
+	if can_break:
+		opts.append("以十四天书撕裂界壁（破界终章）")
+	opts.append("暂不动用")
+	var close_idx: int = opts.size()
+	var pick: Variant = await ut.msgbox("春秋蝉 · 光阴长河", summary, opts, close_idx, 1)
+	if pick == null or int(pick) <= 0 or int(pick) == close_idx:
+		return {"ok": true, "value": 0, "note": "暂未催动春秋蝉"}
+	if int(pick) == 3:
+		await ut.draw_box(FangyuanStoryScript.sense_world_progress(ut.ctx))
+		return {"ok": true, "value": 1, "note": "审视古月方源破界推演与进度"}
+	if can_break and int(pick) == 4:
+		var end_pick: Variant = await ut.msgbox(
+			"十四天书 · 破开此界胎膜",
+			"五转紫晶真元燃起，十四部天书道痕在虚空中撕开一道漆黑裂隙！*裂缝彼端隐约浮现蛊界残影与更遥远的未知诸天——此刻，古月方源当如何抉择？",
+			["撕裂界壁 · 重返蛊界", "跨越虚空 · 另寻诸天", "暂留此界 · 炼尽余韵"], 3, 1)
+		var ep_i := int(end_pick) if end_pick != null else 3
+		if ep_i == 1:
+			ut.ctx.base["方源破界结局"] = "重返蛊界"
+			await ut.draw_box("【破界终章 · 重返蛊界】\n十四部天书化作漫天金光燃尽，春秋蝉发出最后一声清越长鸣！\n古月方源黑袍猎猎，瞥了一眼身后尘埃落定的江湖，冷然一笑：\n「前世故土已是过往，这方江湖亦不过驿站——唯有永生，值得我一往无前！」\n身影没入裂隙，直指蛊界五域混沌彼端！（结局已铭记，仍可继续游历江湖）")
+			return {"ok": true, "value": 1, "note": "达成破界结局：重返蛊界"}
+		if ep_i == 2:
+			ut.ctx.base["方源破界结局"] = "踏往诸天万界"
+			await ut.draw_box("【破界终章 · 踏往诸天万界】\n「既已破过一次蛊界，又借十四天书踏平这方江湖——何妨趁此裂隙，去看看更浩瀚的诸天万界？」\n古月方源纵身跃入未知虚空裂隙，五转紫晶真元在星河乱流中化作一抹决绝寒芒。\n此界江湖从此只留下一段「无内力、驱异蛊、不入正邪」的黑袍天魔传说！（结局已铭记，仍可继续游历江湖）")
+			return {"ok": true, "value": 1, "note": "达成破界结局：踏往诸天万界"}
+		await ut.draw_box("古月方源缓缓收起天书道痕：「界门既已在掌中，倒不急着离去——这方江湖尚有几处余利未尽，容我再细细收割干净。」")
+		return {"ok": true, "value": 0, "note": "暂留此界继续游历"}
+	var loop := Engine.get_main_loop()
+	var game: Node = (loop as SceneTree).root.get_node_or_null("Game") if loop is SceneTree and (loop as SceneTree).root != null else null
+	var gp: Variant = game.get("event_gameplay") if game != null else null
+	var dir: Node = gp.get("map_director") if gp != null and gp is Object else null
+	if int(pick) == 1:
+		if rem <= 0:
+			await ut.draw_box("春秋蝉三次光阴残光已尽，再无力刻录光阴锚点！")
+			return {"ok": true, "value": 0, "note": "春秋蝉刻录次数已尽"}
+		if dir != null and is_instance_valid(dir) and dir.has_method("fangyuan_inscribe_cicada"):
+			var res: Dictionary = dir.call("fangyuan_inscribe_cicada")
+			if bool(res.get("ok", false)):
+				await ut.draw_box("一缕青金蝉光没入光阴长河——光阴锚点已刻录！（春秋蝉剩余次数：%d / %d）" % [
+					int(res.get("remaining", 0)), FangyuanSystemScript.MAX_CICADA_USES])
+				return {"ok": true, "value": 1, "note": "刻录春秋蝉光阴锚点成功"}
+			await ut.draw_box("刻录失败：%s" % String(res.get("reason", "")))
+			return {"ok": false, "value": null, "note": String(res.get("reason", ""))}
+		return {"ok": false, "value": null, "note": "当前场景不支持刻录春秋蝉光阴锚点"}
+	if int(pick) == 2:
+		if not has_anc:
+			await ut.draw_box("尚未刻录任何光阴锚点，光阴长河无可回溯！")
+			return {"ok": true, "value": 0, "note": "无光阴锚点"}
+		var confirm: Variant = await ut.msgbox("催动春秋蝉", "确定逆转光阴回到锚点？*将消耗当前光阴锚点，叠 1 层黑棺厄运、触发 3 战天意狙击并折损半数银两。", ["取消", "逆转光阴"], 2, 1)
+		if int(confirm) != 2:
+			return {"ok": true, "value": 0, "note": "取消光阴逆转"}
+		if dir != null and is_instance_valid(dir) and dir.has_method("fangyuan_trigger_cicada_reversal"):
+			var rev: Dictionary = dir.call("fangyuan_trigger_cicada_reversal")
+			if bool(rev.get("ok", false)):
+				return {"ok": true, "value": 1, "note": "已催动春秋蝉逆转光阴"}
+			await ut.draw_box("逆转光阴失败：%s" % String(rev.get("reason", "")))
+			return {"ok": false, "value": null, "note": String(rev.get("reason", ""))}
+		return {"ok": false, "value": null, "note": "当前场景不支持光阴逆转"}
+	return {"ok": true, "value": 0, "note": ""}
 
 # ------------------------------------------------------------------ id == 326（存档道具）
 

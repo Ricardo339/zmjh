@@ -14,6 +14,8 @@ const TeamPanelScript := preload("res://scripts/ui/menu_panel_team.gd")
 const MenuPanelActionsScript := preload("res://scripts/ui/menu_panel_actions.gd")
 const MapMenuActionsScript := preload("res://scripts/map/map_menu_actions.gd")
 const RogueSystemScript := preload("res://scripts/data/rogue_system.gd")
+const FangyuanSystemScript := preload("res://scripts/data/fangyuan_system.gd")
+const FangyuanStoryScript := preload("res://scripts/events/fangyuan_story.gd")
 
 var map_view: MapView
 var camera: Camera2D
@@ -228,6 +230,8 @@ func auto_save_now() -> bool:
 		return false
 	if int(ctx.base.get("一梦", 0)) != 0:
 		return false
+	if FangyuanSystemScript.is_fangyuan(ctx.base):
+		return false
 	if int(ctx.base.get("模式", 0)) >= 2:
 		if not RogueSystemScript.can_manual_save(ctx.base):
 			return false
@@ -249,7 +253,11 @@ func _refresh_event_slots() -> void:
 		return
 	var sid := int(Game.current_submap_id)
 	Game.event_ctx.bind_scene_slots(sid)
-	map_view.events = Game.event_ctx.slot_records(sid)
+	var recs: Array = Game.event_ctx.slot_records(sid).duplicate()
+	var gu_slot: Dictionary = FangyuanStoryScript.active_scene_gu_slot(Game.event_ctx, sid)
+	if not gu_slot.is_empty():
+		recs.append(gu_slot)
+	map_view.events = recs
 	_slots_version = Game.event_ctx.slots_version
 	for key in Game.event_ctx._grids.get(sid, {}):
 		var xy_level: PackedStringArray = String(key).split(",")
@@ -260,6 +268,7 @@ func _setup_event_gameplay() -> void:
 	if Game.event_store == null:
 		Game.event_store = EventProgramStore.new()
 	Game.event_store.ensure_loaded()
+	FangyuanStoryScript.ensure_registered(Game.event_store)
 	if Game.event_ctx == null:
 		Game.event_ctx = EventContext.new()
 	if Game.pending_new_game:
@@ -1408,6 +1417,10 @@ func _on_status_panel_visibility_changed() -> void:
 		_refresh_hud()
 
 func _open_save() -> void:
+	if Game != null and Game.event_ctx != null and FangyuanSystemScript.is_fangyuan(Game.event_ctx.base):
+		var rem_fy: int = FangyuanSystemScript.remaining_cicada_inscriptions(Game.event_ctx.base)
+		_flash_hint("天外之魔无自由存档权！请在行囊使用「春秋蝉」刻录光阴锚点（余 %d/3 次），退出时自动留存单槽休眠暂存。" % rem_fy)
+		return
 	if Game != null and Game.event_ctx != null and not RogueSystemScript.can_manual_save(Game.event_ctx.base):
 		var rem: int = RogueSystemScript.picks_until_save(Game.event_ctx.base)
 		_flash_hint("娱乐模式需再胜 %d 场重置卡池后才可存档（或在行囊使用「如梦令」强制开启存档）" % rem)
@@ -1435,6 +1448,9 @@ func _open_save() -> void:
 		save_load_panel.open("save")
 
 func _open_load() -> void:
+	if Game != null and Game.event_ctx != null and FangyuanSystemScript.is_fangyuan(Game.event_ctx.base):
+		_flash_hint("天外之魔禁止自由读档 SL！若已刻录光阴锚点，可在行囊催动「春秋蝉」逆转光阴。")
+		return
 	if _system_panel != null and _system_panel.visible:
 		_close_system()
 	if _settings_panel != null and _settings_panel.visible:
@@ -1780,7 +1796,11 @@ func _refresh_hud() -> void:
 		hp_max = int(p0.get("生命最大值", hp_max))
 		mp = int(p0.get("内力", mp))
 		mp_max = int(p0.get("内力最大值", mp_max))
-	_party_name.text = "%s  Lv %d" % [hname, hlevel]
+	if Game.event_ctx != null and FangyuanSystemScript.is_fangyuan(Game.event_ctx.base):
+		var fy_rank := FangyuanSystemScript.rank_short(FangyuanSystemScript.current_rank(Game.event_ctx.base))
+		_party_name.text = "%s · %s  Lv %d" % [hname, fy_rank, hlevel]
+	else:
+		_party_name.text = "%s  Lv %d" % [hname, hlevel]
 	_refresh_hero_avatar()
 	_hp_bar.max_value = maxi(hp_max, 1)
 	_hp_bar.value = hp
@@ -1805,6 +1825,46 @@ func _refresh_rogue_hud() -> void:
 	if _rogue_hud == null:
 		return
 	var ctx: EventContext = Game.event_ctx if Game != null else null
+	if ctx != null and FangyuanSystemScript.is_fangyuan(ctx.base):
+		_rogue_hud.visible = true
+		var font_fy: Font = UITheme.load_font()
+		var p0_fy: Dictionary = ctx.person(0)
+		var rem_fy: int = FangyuanSystemScript.remaining_cicada_inscriptions(ctx.base)
+		var has_anc: bool = FangyuanSystemScript.has_active_anchor(ctx.base)
+		_rogue_save_pill.add_theme_stylebox_override("panel", UITheme.sw_pill_style(
+			Color(0.11, 0.24, 0.22, 0.94) if has_anc else Color(0.18, 0.14, 0.18, 0.94),
+			UITheme.SW_BRASS_LIGHT, 1, 12, 4))
+		_rogue_save_label.add_theme_color_override("font_color", UITheme.SW_IVORY_PURE)
+		_rogue_save_label.text = "天外之魔 · %s" % FangyuanSystemScript.hud_summary(ctx.base, p0_fy)
+		_rogue_save_pill.tooltip_text = "古月方源铁人模式：禁自由存档，行囊用「春秋蝉」刻录/回溯（余%d/3次）。已集凡蛊 %d/15、天书 %d/14。" % [
+			rem_fy, FangyuanSystemScript.count_mortal_gu(ctx), FangyuanSystemScript.count_books(ctx)]
+		for ch in _rogue_chips_row.get_children():
+			_rogue_chips_row.remove_child(ch)
+			ch.queue_free()
+		var gu_chip := PanelContainer.new()
+		gu_chip.add_theme_stylebox_override("panel", UITheme.sw_pill_style(
+			Color(UITheme.SW_IVORY_PURE, 0.90), UITheme.SW_CELADON_DEEP, 1, 9, 4))
+		var gcl := Label.new()
+		gcl.text = "凡蛊 %d/15 · 天书 %d/14" % [FangyuanSystemScript.count_mortal_gu(ctx), FangyuanSystemScript.count_books(ctx)]
+		gcl.add_theme_font_override("font", font_fy)
+		gcl.add_theme_font_size_override("font_size", 12)
+		gcl.add_theme_color_override("font_color", UITheme.SW_INK)
+		gu_chip.add_child(gcl)
+		_rogue_chips_row.add_child(gu_chip)
+		if _is_submap():
+			var gu_spot := FangyuanStoryScript.active_scene_gu_slot(ctx, int(Game.current_submap_id))
+			if not gu_spot.is_empty():
+				var sc_chip := PanelContainer.new()
+				sc_chip.add_theme_stylebox_override("panel", UITheme.sw_pill_style(
+					Color(0.86, 0.96, 0.90, 0.94), Color(0.14, 0.56, 0.42), 1, 9, 4))
+				var scl := Label.new()
+				scl.text = "◆ 感应到此地有异蛊灵机"
+				scl.add_theme_font_override("font", font_fy)
+				scl.add_theme_font_size_override("font_size", 12)
+				scl.add_theme_color_override("font_color", Color(0.08, 0.36, 0.26))
+				sc_chip.add_child(scl)
+				_rogue_chips_row.add_child(sc_chip)
+		return
 	if ctx == null or not RogueSystemScript.is_rogue_mode(ctx.base):
 		_rogue_hud.visible = false
 		return
@@ -2686,6 +2746,10 @@ func _hide_system_confirm() -> void:
 func _confirm_system_action() -> void:
 	var action: String = _sys_confirm_action
 	_close_system()
+	if Game != null and Game.event_ctx != null and FangyuanSystemScript.is_fangyuan(Game.event_ctx.base):
+		var susp_payload: Dictionary = Game.capture_save_payload(
+			_current_scene_name(), map_view.data.map_name, map_view.player_cell, map_view.player_dir)
+		FangyuanSystemScript.save_exit_suspend(susp_payload, _capture_thumb_image())
 	if action == "main_menu":
 		Game.change_scene("res://scenes/main_menu.tscn")
 	elif action == "quit":
@@ -2693,6 +2757,27 @@ func _confirm_system_action() -> void:
 			Game.call("quit_game")
 		else:
 			Game.request_quit()
+
+## 古月方源：刻录春秋蝉光阴锚点（消耗 1 次次数，全流程限 3 次）
+func fangyuan_inscribe_cicada() -> Dictionary:
+	if Game == null or Game.event_ctx == null or map_view == null or map_view.data == null:
+		return {"ok": false, "reason": "当前场景未就绪"}
+	var payload: Dictionary = Game.capture_save_payload(
+		_current_scene_name(), map_view.data.map_name, map_view.player_cell, map_view.player_dir)
+	var res: Dictionary = FangyuanSystemScript.inscribe_anchor(Game.event_ctx, payload, _capture_thumb_image())
+	_refresh_hud()
+	return res
+
+## 古月方源：催动春秋蝉逆转光阴（回档并施加黑棺厄运+天意狙击+银两折半）
+func fangyuan_trigger_cicada_reversal() -> Dictionary:
+	if Game == null or Game.event_ctx == null:
+		return {"ok": false, "reason": "当前上下文不可用"}
+	var res: Dictionary = FangyuanSystemScript.trigger_time_reversal(Game.event_ctx.base)
+	if bool(res.get("ok", false)):
+		var pl: Dictionary = res.get("payload", {})
+		if not pl.is_empty():
+			Game.apply_save_payload(pl, true)
+	return res
 
 # ---------------- 要求谁离队（原版 Menu_PersonExit → SelectTeamMenu → LeaveTeam(r, 2)） ----------------
 

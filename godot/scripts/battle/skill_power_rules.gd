@@ -365,4 +365,7 @@ static func resolve(rules: Script, u: Dictionary, skill: Dictionary, level: int,
 			power += 200.0
 		elif weather_flag == 2:
 			power -= 300.0
+	if sid >= 182 and sid <= 195 and int(base.get("畅想", -1)) == 684:
+		const FY := preload("res://scripts/data/fangyuan_system.gd")
+		power *= FY.skill_rank_power_mul(sid, base)
 	return int(power)

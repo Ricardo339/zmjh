@@ -69,8 +69,12 @@ static func affordable_level_from_lv(lv_1_to_11: int, mp: int, mp_cost: int) -> 
 ## TrueHN（51263–51273）：降级判定也用专属武功的基础耗内。
 static func mp_cost_of(skill: Dictionary, pid: int = -1, base: Dictionary = {}) -> int:
 	var cost := int(skill.get("mp_cost", skill_jy_int(skill, "消耗内力点数")))
-	if int(skill.get("id", 0)) == 181 and pid >= 0:
+	var sid := int(skill.get("id", 0))
+	if sid == 181 and pid >= 0:
 		cost = int(CustomRange.resolve(pid, base).get("mp_cost", cost))
+	if sid >= 182 and sid <= 195 and int(base.get("畅想", -1)) == 684:
+		const FY := preload("res://scripts/data/fangyuan_system.gd")
+		cost = int(round(float(cost) * FY.skill_mp_cost_mul(sid, base)))
 	return maxi(0, cost)
 
 ## 人物面板（12463–12475）按极境列出基础耗内，不带临场折扣。
@@ -14833,6 +14837,9 @@ static func battle_move_steps(u: Dictionary, units: Array, base: Dictionary, war
 	if int(p.get("防具", -1)) == 329 and _pid_in_list(pid, [1,566,568], base):
 		steps += 2
 	steps += maxi(0, int(u.get("move_bonus_active", 0)))
+	if int(base.get("畅想", -1)) == 684:
+		const FY := preload("res://scripts/data/fangyuan_system.gd")
+		steps += FY.move_bonus(u, base)
 	if match_id(pid, 596, base) or (match_id(pid, 132, base) and aux in [230,284,285,286,287,288,289]):
 		steps = 10
 	if slowed:
