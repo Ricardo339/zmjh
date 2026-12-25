@@ -20,7 +20,11 @@ extends RefCounted
 ##   - JY.Base["标准"] 已按原版初始化表写入 0（EventContext._init_base；未选择标准主角时为 0），
 ##     match_BZ 路径可正常判定（标准=0 时按原版返回 false）；该键若被移除会重新退化为 ok=false。
 
+const CheatSystemScript := preload("res://scripts/data/cheat_system.gd")
+
 static func can_use_thing(ut: Variant, id: int, pid: int) -> Dictionary:
+	if CheatSystemScript.is_flag("ignore_train_req"):
+		return _yes()
 	var ev: Eval = Eval.new(ut)
 
 	# L27200-L27207：秘籍（类型 2）且 match_ID(pid, 76) → 直接可用

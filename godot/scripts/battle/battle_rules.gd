@@ -8,6 +8,7 @@ const TalentAttack := preload("res://scripts/battle/battle_talent_attack.gd")
 
 const TalentRates = preload("res://scripts/battle/battle_talent_rates.gd")
 const TalentStatus = preload("res://scripts/battle/battle_talent_status.gd")
+const CheatSystemScript := preload("res://scripts/data/cheat_system.gd")
 
 ## 连续零伤害计数上限：超过后进入"不再闪避"判定（src: dream_v2.lua:105418）
 const MAX_MISS := 4
@@ -1946,6 +1947,8 @@ static func ordinary_combo_hits(a: Dictionary, units: Array, base: Dictionary = 
 		hits = 2 if paired and match_zj(pid,base) and passive_curr_ng(a,98,base) else 1
 	if hits < 2 and match_zj(pid,base) and int(base.get("至尊",0)) == 1 and _roll_n(a.get("combo_supreme_roll10_override"),10) < 5:
 		hits = 2
+	if CheatSystemScript.is_flag("always_crit_combo") and String(a.get("team", "")) == "ally":
+		hits = maxi(2, hits)
 	return hits
 
 
@@ -3692,7 +3695,7 @@ static func hurt_life(a: Dictionary, d: Dictionary, ctx: Dictionary) -> Dictiona
 		steps.append("流血破绽×1.1 → %.2f" % hurt6)
 	# 101328–101385：暴击按攻击段共骰，暴伤按目标计算，在极数、防御和破绽之前截断增量。
 	var is_raging := int(a.get("rage", 0)) >= RAGE_MAX or bool(ctx.get("raging", false))
-	var crit_roll_hit := bool(ctx.get("allow_crit", true)) and (TalentRates.critical_hit(a, ctx, defense_script) or (sk_id84 == 131 and _unit_flag(d, "HGSS")))
+	var crit_roll_hit := bool(ctx.get("allow_crit", true)) and (TalentRates.critical_hit(a, ctx, defense_script) or (sk_id84 == 131 and _unit_flag(d, "HGSS")) or (CheatSystemScript.is_flag("always_crit_combo") and String(a.get("team", "")) == "ally"))
 	var is_crit := crit_roll_hit and not match_id(pid_d_hl, 68, base_hl)
 	# 98481–98523、115493–115501：九阳九阴齐备者在暴击分支获得双修保护。
 	var dual_guard := crit_roll_hit and (int(ctx.get("slwx", 0)) == 2 or (passive_person_kf(d, 106) and passive_person_kf(d, 107)))
@@ -15685,6 +15688,9 @@ static func apply_war_rewards(ctx: Variant, war_id: int, base_exp: int, ally_pid
 				p["中毒程度"] = int(floorf(float(int(p.get("中毒程度", 0))) / 2.0))
 
 			var gain := 120000 if is_super_dummy else int(floorf(float(war_exp) / float(live_num)))
+			var exp_mul := CheatSystemScript.get_exp_mult()
+			if exp_mul > 1:
+				gain *= exp_mul
 			summary.append("%s 获得经验点数 %d" % [pname, gain])
 			var train_add := int(floorf(float(gain) * 0.8))
 			_add_person_attr(p, "物品修炼点数", train_add, 0, 9999999)

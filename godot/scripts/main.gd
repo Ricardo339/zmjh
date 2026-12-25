@@ -5,6 +5,8 @@ const XiangxiangStart := preload("res://scripts/data/xiangxiang_start.gd")
 const BattleRules := preload("res://scripts/battle/battle_rules.gd")
 const FangyuanSystemScript := preload("res://scripts/data/fangyuan_system.gd")
 const FangyuanStoryScript := preload("res://scripts/events/fangyuan_story.gd")
+const CheatSystemScript := preload("res://scripts/data/cheat_system.gd")
+const CheatPanelScript := preload("res://scripts/ui/cheat_panel.gd")
 
 signal settings_changed
 signal scene_transition_finished
@@ -41,6 +43,10 @@ var _transition_layer: CanvasLayer = null
 var _transition_veil: ColorRect = null
 var _transition_tween: Tween = null
 var _transition_phase: int = 0  # 0=idle, 1=fading_out, 2=fading_in
+var _cheat_layer: CanvasLayer = null
+var _cheat_panel: Control = null
+var _cheat_float_layer: CanvasLayer = null
+var _cheat_float_btn: Button = null
 
 func is_scene_transitioning() -> bool:
 	return _transition_phase != 0
@@ -582,6 +588,103 @@ func _ready() -> void:
 	settings.load()
 	settings.apply()
 	state = GameState.load_default()
+	CheatSystemScript.ensure_loaded()
+	if CheatSystemScript.is_unlocked():
+		call_deferred("sync_cheat_float_button")
+
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey):
+		return
+	var ke: InputEventKey = event as InputEventKey
+	if not ke.pressed or ke.echo:
+		return
+	if is_cheat_panel_open():
+		if ke.keycode == KEY_F9 or ke.keycode == KEY_ESCAPE:
+			close_cheat_panel()
+			get_viewport().set_input_as_handled()
+		return
+	if CheatSystemScript.is_unlocked() and ke.keycode == KEY_F9:
+		open_cheat_panel()
+		get_viewport().set_input_as_handled()
+
+func _ensure_cheat_ui() -> void:
+	var tree: SceneTree = get_tree()
+	if tree == null or tree.root == null:
+		return
+	if _cheat_layer == null or not is_instance_valid(_cheat_layer):
+		_cheat_layer = CanvasLayer.new()
+		_cheat_layer.name = "CheatPanelLayer"
+		_cheat_layer.layer = 90
+		tree.root.add_child(_cheat_layer)
+	if _cheat_panel == null or not is_instance_valid(_cheat_panel):
+		_cheat_panel = CheatPanelScript.new()
+		_cheat_panel.name = "CheatPanel"
+		_cheat_panel.closed.connect(sync_cheat_float_button)
+		_cheat_panel.locked_and_hidden.connect(sync_cheat_float_button)
+		_cheat_panel.float_button_toggled.connect(func(_v: bool): sync_cheat_float_button())
+		_cheat_layer.add_child(_cheat_panel)
+	if _cheat_float_layer == null or not is_instance_valid(_cheat_float_layer):
+		_cheat_float_layer = CanvasLayer.new()
+		_cheat_float_layer.name = "CheatFloatLayer"
+		_cheat_float_layer.layer = 89
+		tree.root.add_child(_cheat_float_layer)
+		var holder := Control.new()
+		holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_cheat_float_layer.add_child(holder)
+		var btn := Button.new()
+		btn.name = "CheatFloatBtn"
+		btn.text = "改 · 修改器 [F9]"
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		btn.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		btn.offset_right = -20.0
+		btn.offset_bottom = -20.0
+		btn.custom_minimum_size = Vector2(132, 34)
+		btn.theme = UITheme.make_sw_theme()
+		btn.add_theme_font_size_override("font_size", 13)
+		UITheme.style_sw_button(btn, "cinnabar", 12, 5)
+		btn.pressed.connect(toggle_cheat_panel)
+		holder.add_child(btn)
+		_cheat_float_btn = btn
+
+func sync_cheat_float_button() -> void:
+	if not CheatSystemScript.is_unlocked():
+		if _cheat_float_btn != null and is_instance_valid(_cheat_float_btn):
+			_cheat_float_btn.hide()
+		return
+	_ensure_cheat_ui()
+	if _cheat_float_btn != null and is_instance_valid(_cheat_float_btn):
+		_cheat_float_btn.visible = CheatSystemScript.show_float_button and not is_cheat_panel_open()
+
+func unlock_and_open_cheat_panel() -> void:
+	CheatSystemScript.unlock_by_code(CheatSystemScript.SECRET_CODE)
+	open_cheat_panel()
+
+func open_cheat_panel() -> void:
+	if not CheatSystemScript.is_unlocked():
+		return
+	_ensure_cheat_ui()
+	if _cheat_panel != null and is_instance_valid(_cheat_panel):
+		_cheat_panel.call("open_panel")
+		sync_cheat_float_button()
+
+func close_cheat_panel() -> void:
+	if _cheat_panel != null and is_instance_valid(_cheat_panel):
+		_cheat_panel.call("close_panel")
+	sync_cheat_float_button()
+
+func toggle_cheat_panel() -> void:
+	if not CheatSystemScript.is_unlocked():
+		return
+	if is_cheat_panel_open():
+		close_cheat_panel()
+	else:
+		open_cheat_panel()
+
+func is_cheat_panel_open() -> bool:
+	return _cheat_panel != null and is_instance_valid(_cheat_panel) and _cheat_panel.visible
 
 func _process(delta: float) -> void:
 	play_time_sec += delta

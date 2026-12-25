@@ -15,6 +15,7 @@ const Achievements := preload("res://scripts/data/achievements_system.gd")
 const SpecialRules := preload("res://scripts/battle/battle_special_rules.gd")
 const RogueSystemScript := preload("res://scripts/data/rogue_system.gd")
 const FangyuanSystemScript := preload("res://scripts/data/fangyuan_system.gd")
+const CheatSystemScript := preload("res://scripts/data/cheat_system.gd")
 ## 李沅芷战前布阵（163971–164026、165417–165469、168379–168478）。
 class Preformation:
 	extends RefCounted
@@ -2470,6 +2471,8 @@ func _skill_power(skill: Dictionary, level: int) -> int:
 
 ## TrueHN 供选招与降级使用，实付则要等同一段的所有目标都结算完。
 func _skill_mp(skill: Dictionary, u: Dictionary) -> int:
+	if CheatSystemScript.is_flag("inf_mp") and String(u.get("team", "")) == "ally":
+		return 0
 	return Rules.mp_cost_of(skill, int(u.get("person_id", -1)), _event_base())
 
 func _pay_segment_mp(u: Dictionary, opts: Dictionary = {}) -> void:
@@ -2481,7 +2484,10 @@ func _pay_segment_mp(u: Dictionary, opts: Dictionary = {}) -> void:
 		return
 	var level := int(opts.get("counter_skill_level", u.get("skill_level", 1)))
 	var cost := Rules.segment_mp_cost(u, skill, level, _event_base())
-	u["mp"] = maxi(0, int(u.get("mp", 0)) - cost)
+	if CheatSystemScript.is_flag("inf_mp") and String(u.get("team", "")) == "ally":
+		u["mp"] = int(u.get("mp_max", u.get("mp", 0)))
+	else:
+		u["mp"] = maxi(0, int(u.get("mp", 0)) - cost)
 	# 136183–136217 太极拳每段后结算蓄力，5和678保留至整招结束。
 	if int(skill.get("id", 0)) in [16, 179] and int(u.get("tj_charge", 0)) > 0:
 		var base := _event_base()
@@ -2749,6 +2755,11 @@ func _tick_atb(delta: float) -> void:
 				spd = Rules.calc_time_add(int(u.get("agi", 0)) + int(u.get("agi_jc", 0)),
 					int(u.get("mp", 0)), int(u.get("mp_max", 0)), String(u.get("team", "")) == "ally",
 					battle_diff, int(u.get("rage", 0)), int(u.get("curr_qg", 0)))
+			var is_ally_tick: bool = String(u.get("team", "")) == "ally"
+			if is_ally_tick and CheatSystemScript.is_flag("fast_atb"):
+				spd = maxi(spd * 5, 100)
+			elif not is_ally_tick and CheatSystemScript.is_flag("freeze_enemy_atb"):
+				spd = 0
 			u.atb = maxf(float(u.atb) + spd, ATB_MIN)
 		_on_turn_tick_step()
 		# 176155–176159 每时序调用 DrawTimeBar_sub；173172–173179 在状态增减后
@@ -2805,6 +2816,23 @@ func _on_turn_tick_step() -> void:
 			if Rules.expire_ghdm(ud):
 				_spawn_popup(ud.cell, "勾魂已尽", Color(0.68, 0.75, 0.92), 1, 20)
 				continue
+			if String(ud.get("team", "")) == "ally":
+				if CheatSystemScript.is_flag("god_mode"):
+					ud["hp"] = int(ud.get("max_hp", ud.get("hp", 1)))
+				if CheatSystemScript.is_flag("inf_mp"):
+					ud["mp"] = int(ud.get("mp_max", ud.get("mp", 0)))
+				if CheatSystemScript.is_flag("inf_stamina"):
+					ud["stamina"] = 100
+				if CheatSystemScript.is_flag("immune_debuff"):
+					ud["hurt_deg"] = 0
+					ud["poison_deg"] = 0
+					ud["seal_deg"] = 0
+					ud["ice_deg"] = 0
+					ud["burn_deg"] = 0
+					ud["bleed_deg"] = 0
+					ud["khcm"] = 0
+					ud.erase("charm")
+					ud.erase("charm_turns")
 			if was_disarmed and not ud.has("jxzt"):
 				_refresh_disarm_bonuses(ud)
 			Rules.drug_tick(ud)
@@ -8669,6 +8697,9 @@ func _dugu_preempt(user: Dictionary, victim: Dictionary, sync: bool) -> void:
 
 func _pay_attack_stamina(actor: Dictionary, skill: Dictionary) -> void:
 	# 137118–137234：一次 War_Fight_Sub 只在末尾付一次，所有目标、连击段先按原体力结算。
+	if CheatSystemScript.is_flag("inf_stamina") and String(actor.get("team", "")) == "ally":
+		actor["stamina"] = 100
+		return
 	var cost := Rules.skill_stamina_cost(skill, actor, {"base": _event_base()})
 	if cost > 0:
 		actor["stamina"] = maxi(0, int(actor.get("stamina", 0)) - cost)
@@ -9406,6 +9437,12 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 	var dmg: int = int(floorf(raw_hurt))
 	if SpecialRules.should_instant_kill_target(_battle_war_id, int(target.get("person_id", -1))):
 		dmg = maxi(dmg, int(target.hp))
+	var cheat_god_hit: bool = CheatSystemScript.is_flag("god_mode") and String(target.get("team", "")) == "ally"
+	if cheat_god_hit:
+		dmg = 0
+	elif CheatSystemScript.is_flag("one_hit_kill") and String(actor.get("team", "")) == "ally" and String(target.get("team", "")) != "ally":
+		pre_dodged = false
+		dmg = maxi(dmg, int(target.hp) + 9999)
 	var is_crit: bool = bool(res.get("crit", false))
 	var is_raging_atk: bool = bool(res.get("raging", false)) or is_raging_pre
 	if not is_combo and actor_prev_rage >= Rules.RAGE_MAX:
@@ -9499,7 +9536,7 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 		inf_bleed = int(st_res.get("bleed_added", 0))
 		inf_bleed_eligible = bool(st_res.get("bleed_eligible", false))
 		var st_dmg_add: int = int(st_res.get("damage_add", 0))
-		if st_dmg_add > 0:
+		if st_dmg_add > 0 and not cheat_god_hit:
 			target.hp = maxi(0, int(target.hp) - st_dmg_add)
 			dmg += st_dmg_add
 		var st_bev: Variant = st_res.get("bleed_events", [])
@@ -9591,7 +9628,7 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 			if not cx_ev.is_empty():
 				cuixin_events.append(cx_ev)
 			var cx_dmg: int = int(cx_res.get("damage_add", 0))
-			if cx_dmg > 0:
+			if cx_dmg > 0 and not cheat_god_hit:
 				target.hp = maxi(0, int(target.hp) - cx_dmg)
 				dmg += cx_dmg
 			if bool(target.get("alive", false)):
@@ -9600,7 +9637,7 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 			or bool(seal87_res.get("speed_recalc", false))) and bool(target.get("alive", false)):
 		_recalc_unit_speed(target)
 	# Round 47：老而弥坚（ID12 YWMJ）：HP>0 时受伤达 100 油尽灯枯（src: 114345-114374）
-	if bool(target.get("alive", true)) and int(target.get("hp", 0)) > 0:
+	if bool(target.get("alive", true)) and int(target.get("hp", 0)) > 0 and not cheat_god_hit:
 		var yw_res: Dictionary = Rules.apply_ywmj_fatality(target, _event_base())
 		if bool(yw_res.get("killed", false)):
 			target["hp"] = 0
@@ -12007,6 +12044,8 @@ func world_to_cell(world_pos: Vector2) -> Vector2i:
 	return Vector2i(int(round((s + d) / 2.0)), int(round((s - d) / 2.0)))
 
 func _unhandled_input(event: InputEvent) -> void:
+	if Game != null and Game.is_cheat_panel_open():
+		return
 	if _replay_playback:
 		if event is InputEventMouseMotion and cam != null:
 			var rmm := event as InputEventMouseMotion
@@ -14996,3 +15035,72 @@ func _result_dict() -> Dictionary:
 		"source": "event_battle_bridge",
 		"replay_action": "restart" if _replay_restart_requested else "exit",
 	}
+
+# ---------------- 内置修改器战斗控制接口 ----------------
+
+func cheat_instant_win() -> bool:
+	if _over or _replay_playback:
+		return false
+	for u in units:
+		if u is Dictionary and String(u.get("team", "")) != "ally" and bool(u.get("alive", false)):
+			u["hp"] = 0
+			u["alive"] = false
+	_zyhb_state = 0
+	_zyhb_actor = {}
+	_counter_control = {}
+	_check_settle()
+	if not _over:
+		_settle("胜利 · 敌方全灭", 1, "enemy_all_dead")
+	queue_redraw()
+	return true
+
+func cheat_restore_allies() -> int:
+	var n: int = 0
+	for u in units:
+		if u is Dictionary and String(u.get("team", "")) == "ally" and bool(u.get("alive", false)):
+			u["hp"] = int(u.get("max_hp", u.get("hp", 1)))
+			u["mp"] = int(u.get("mp_max", u.get("mp", 0)))
+			u["stamina"] = 100
+			u["hurt_deg"] = 0
+			u["poison_deg"] = 0
+			u["seal_deg"] = 0
+			u["ice_deg"] = 0
+			u["burn_deg"] = 0
+			u["bleed_deg"] = 0
+			u["khcm"] = 0
+			u.erase("charm")
+			u.erase("charm_turns")
+			_recalc_unit_speed(u)
+			n += 1
+	queue_redraw()
+	return n
+
+func cheat_boost_allies() -> int:
+	var n: int = 0
+	for u in units:
+		if u is Dictionary and String(u.get("team", "")) == "ally" and bool(u.get("alive", false)):
+			u["rage"] = Rules.RAGE_MAX
+			u["atb"] = ATB_MAX + 1.0
+			n += 1
+	queue_redraw()
+	return n
+
+func cheat_weaken_enemies() -> int:
+	var n: int = 0
+	for u in units:
+		if u is Dictionary and String(u.get("team", "")) != "ally" and bool(u.get("alive", false)):
+			u["hp"] = 1
+			n += 1
+	queue_redraw()
+	return n
+
+func cheat_freeze_enemies() -> int:
+	var n: int = 0
+	for u in units:
+		if u is Dictionary and String(u.get("team", "")) != "ally" and bool(u.get("alive", false)):
+			u["atb"] = ATB_MIN
+			u["seal_deg"] = 100
+			_recalc_unit_speed(u)
+			n += 1
+	queue_redraw()
+	return n

@@ -6,6 +6,7 @@ extends Control
 
 const XiangxiangStart := preload("res://scripts/data/xiangxiang_start.gd")
 const XiangxiangUnlock := preload("res://scripts/data/xiangxiang_unlock.gd")
+const CheatSystemScript := preload("res://scripts/data/cheat_system.gd")
 
 const SEXES := ["男性", "女性"]
 const HERO_KINDS := ["标准", "畅想"]
@@ -57,6 +58,7 @@ var _sel: Dictionary = {
 }
 var _name_row: Control
 var _name_edit: LineEdit
+var _last_normal_name: String = "陆离"
 var _sex_row: Control
 var _mp_row: Control
 var _secret_banner: PanelContainer
@@ -314,10 +316,12 @@ func _build_center_column(parent: HBoxContainer) -> void:
 	_name_row.add_child(name_l)
 	_name_edit = LineEdit.new()
 	_name_edit.text = str(ContentDB.get_config("Sys.PlayName", "陆离"))
+	_last_normal_name = _name_edit.text if not _name_edit.text.strip_edges().is_empty() else "陆离"
 	_name_edit.max_length = 12
 	_name_edit.custom_minimum_size = Vector2(260, 38)
 	_name_edit.placeholder_text = "输入侠名（默认陆离）"
 	_name_edit.text_changed.connect(_on_name_text_changed)
+	_name_edit.text_submitted.connect(_on_name_text_changed)
 	_name_row.add_child(_name_edit)
 
 	# 隐藏人物解锁提示条（输入「古月方源」触发解锁时弹出）
@@ -744,7 +748,18 @@ func _badge_row_pair(parent: VBoxContainer, title: String, bg: Color, fg: Color)
 	return [l, v]
 
 func _on_name_text_changed(new_text: String) -> void:
-	if new_text.strip_edges() == "古月方源":
+	var trimmed: String = new_text.strip_edges()
+	if trimmed == CheatSystemScript.SECRET_CODE:
+		var restore_name: String = _last_normal_name if not _last_normal_name.strip_edges().is_empty() else "陆离"
+		if _name_edit != null:
+			_name_edit.text = restore_name
+			_name_edit.caret_column = restore_name.length()
+			_name_edit.release_focus()
+		if Game != null and Game.has_method("unlock_and_open_cheat_panel"):
+			Game.call("unlock_and_open_cheat_panel")
+		_refresh()
+		return
+	if trimmed == "古月方源":
 		var newly := XiangxiangUnlock.unlock_secret(684)
 		_sel["hero"] = 1
 		_sel["clone_pid"] = 684
@@ -756,6 +771,8 @@ func _on_name_text_changed(new_text: String) -> void:
 		if _secret_banner != null and _secret_banner_lbl != null:
 			_secret_banner_lbl.text = "◆ 隐藏人物「古月方源」已解锁！已自动切换至畅想人物，后续可在畅想列表随时选用。" if newly else "◆ 已呼出隐藏人物「古月方源」！"
 			_secret_banner.show()
+	elif not trimmed.is_empty():
+		_last_normal_name = trimmed
 	_refresh()
 
 func _desc_label() -> Label:
@@ -847,13 +864,13 @@ func _refresh() -> void:
 		_portrait_name_label.text = str(cfg.get("name", "陆离"))
 		_portrait_sub_label.text = "%s · %s主角 · %s" % [str(cfg.get("sex", "男性")), hero_kind, tpl_name]
 
-	# 畅想模式自带角色姓名，取消输入人名栏；古月方源隐藏无关的性别/阶数/兵器补偿/武林内力行
+	# 畅想模式自带角色姓名与性别，隐藏人名与性别栏；古月方源另隐藏无关的阶数/兵器补偿/武林内力行
 	if _name_row != null:
 		_name_row.visible = not is_xx
 	if _secret_banner != null and not is_fy:
 		_secret_banner.hide()
 	if _sex_row != null:
-		_sex_row.visible = not is_fy
+		_sex_row.visible = not is_xx
 	if _template_row != null:
 		_template_row.visible = not is_xx
 	if _clone_row != null:

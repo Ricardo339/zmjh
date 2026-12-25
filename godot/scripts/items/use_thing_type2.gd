@@ -19,6 +19,7 @@ extends RefCounted
 
 var ut: Variant
 const FangyuanSystemScript := preload("res://scripts/data/fangyuan_system.gd")
+const CheatSystemScript := preload("res://scripts/data/cheat_system.gd")
 
 const KF_NUM := 12
 ## CC.Shemale（src: dream_v2_zh.lua:58306）
@@ -71,7 +72,7 @@ func run(id: int) -> Dictionary:
 	if pid < 0:
 		return _fail("队伍第 %d 槽为空，无法确定修炼者" % r)
 	var pname: String = ut.ctx.person_name(pid)
-	if FangyuanSystemScript.is_fangyuan_unit(pid, ut.ctx.base):
+	if FangyuanSystemScript.is_fangyuan_unit(pid, ut.ctx.base) and not CheatSystemScript.is_flag("ignore_train_req"):
 		await ut.draw_box("异界武林法门与空窍真元格格不入，古月方源无法修炼武侠秘籍「%s」！（请通过探索与天书收集凡蛊解锁蛊术）" % name)
 		return _ret(true, 0, "古月方源隔绝武侠体系，无法修炼「%s」" % name)
 
@@ -167,7 +168,7 @@ func run(id: int) -> Dictionary:
 			return _ret(true, 0, "%s 的武学栏已满（12 格非空且均非武功 %d），%s" % [pname, learned, EVB142])
 
 	# ---- src: 29055-29256：CC.Shemale[id]==1 的自宫/特殊剧情分支 ----
-	if SHEMALE_IDS.has(cur_id):
+	if SHEMALE_IDS.has(cur_id) and not CheatSystemScript.is_flag("ignore_train_req"):
 		# label_29
 		var can_s: Dictionary = _can_use(cur_id, pid)
 		if not bool(can_s.get("ok", false)):

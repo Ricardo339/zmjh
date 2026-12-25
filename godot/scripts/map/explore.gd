@@ -16,6 +16,7 @@ const MapMenuActionsScript := preload("res://scripts/map/map_menu_actions.gd")
 const RogueSystemScript := preload("res://scripts/data/rogue_system.gd")
 const FangyuanSystemScript := preload("res://scripts/data/fangyuan_system.gd")
 const FangyuanStoryScript := preload("res://scripts/events/fangyuan_story.gd")
+const CheatSystemScript := preload("res://scripts/data/cheat_system.gd")
 
 var map_view: MapView
 var camera: Camera2D
@@ -293,6 +294,10 @@ func _setup_event_gameplay() -> void:
 		RogueSystemScript.grant_new_game_rumengling(Game.event_ctx)
 	elif RogueSystemScript.is_rogue_mode(Game.event_ctx.base):
 		RogueSystemScript.ensure_initialized(Game.event_ctx)
+	if Game.pending_new_game and CheatSystemScript.has_active_presets():
+		var preset_notes: Array[String] = CheatSystemScript.apply_new_game_presets(Game.event_ctx)
+		if not preset_notes.is_empty():
+			call_deferred("_flash_hint", "修改器开局预置已生效：" + "、".join(preset_notes))
 	# 主角始终在队伍第 1 槽（原版 Base[队伍1] = 0）；UseThing 的选人菜单要求队伍非空。
 	# 存档里没有队伍数据，EventContext 默认全空，这里由地图层补上。
 	if Game.event_ctx.party_at(1) < 0:
@@ -1417,14 +1422,15 @@ func _on_status_panel_visibility_changed() -> void:
 		_refresh_hud()
 
 func _open_save() -> void:
-	if Game != null and Game.event_ctx != null and FangyuanSystemScript.is_fangyuan(Game.event_ctx.base):
-		var rem_fy: int = FangyuanSystemScript.remaining_cicada_inscriptions(Game.event_ctx.base)
-		_flash_hint("天外之魔无自由存档权！请在行囊使用「春秋蝉」刻录光阴锚点（余 %d/3 次），退出时自动留存单槽休眠暂存。" % rem_fy)
-		return
-	if Game != null and Game.event_ctx != null and not RogueSystemScript.can_manual_save(Game.event_ctx.base):
-		var rem: int = RogueSystemScript.picks_until_save(Game.event_ctx.base)
-		_flash_hint("娱乐模式需再胜 %d 场重置卡池后才可存档（或在行囊使用「如梦令」强制开启存档）" % rem)
-		return
+	if not CheatSystemScript.is_flag("unlock_save_anywhere"):
+		if Game != null and Game.event_ctx != null and FangyuanSystemScript.is_fangyuan(Game.event_ctx.base):
+			var rem_fy: int = FangyuanSystemScript.remaining_cicada_inscriptions(Game.event_ctx.base)
+			_flash_hint("天外之魔无自由存档权！请在行囊使用「春秋蝉」刻录光阴锚点（余 %d/3 次），退出时自动留存单槽休眠暂存。" % rem_fy)
+			return
+		if Game != null and Game.event_ctx != null and not RogueSystemScript.can_manual_save(Game.event_ctx.base):
+			var rem: int = RogueSystemScript.picks_until_save(Game.event_ctx.base)
+			_flash_hint("娱乐模式需再胜 %d 场重置卡池后才可存档（或在行囊使用「如梦令」强制开启存档）" % rem)
+			return
 	if _system_panel != null and _system_panel.visible:
 		_close_system()
 	if _settings_panel != null and _settings_panel.visible:
@@ -1448,9 +1454,10 @@ func _open_save() -> void:
 		save_load_panel.open("save")
 
 func _open_load() -> void:
-	if Game != null and Game.event_ctx != null and FangyuanSystemScript.is_fangyuan(Game.event_ctx.base):
-		_flash_hint("天外之魔禁止自由读档 SL！若已刻录光阴锚点，可在行囊催动「春秋蝉」逆转光阴。")
-		return
+	if not CheatSystemScript.is_flag("unlock_save_anywhere"):
+		if Game != null and Game.event_ctx != null and FangyuanSystemScript.is_fangyuan(Game.event_ctx.base):
+			_flash_hint("天外之魔禁止自由读档 SL！若已刻录光阴锚点，可在行囊催动「春秋蝉」逆转光阴。")
+			return
 	if _system_panel != null and _system_panel.visible:
 		_close_system()
 	if _settings_panel != null and _settings_panel.visible:
@@ -2034,6 +2041,7 @@ func _is_modal_open() -> bool:
 		or (save_load_panel != null and save_load_panel.visible) \
 		or (_system_panel != null and _system_panel.visible) \
 		or (_settings_panel != null and _settings_panel.visible) \
+		or (Game != null and Game.is_cheat_panel_open()) \
 		or _is_team_select_open() \
 		or (_gameplay != null and _gameplay.dialogue != null and is_instance_valid(_gameplay.dialogue) and _gameplay.dialogue.is_history_open())
 
@@ -2968,3 +2976,48 @@ func _on_system_bag_sort() -> void:
 	_flash_hint(msg)
 	await _gameplay.show_map_wait(msg)
 	_sync_hud_visibility()
+
+# ---------------- 内置修改器桥接接口 ----------------
+
+func cheat_refresh_world() -> void:
+	_refresh_event_slots()
+	_sync_followers_roster(false)
+	_refresh_hud()
+	if status_panel != null and status_panel.visible and status_panel.has_method("refresh"):
+		status_panel.refresh()
+
+func cheat_teleport_submap(scene_id: String) -> void:
+	if scene_id.is_empty():
+		return
+	_on_pick_scene(scene_id)
+
+func cheat_return_main() -> void:
+	if _is_submap():
+		var saved_sub := Game.current_submap_id
+		Game.pending_main_pos = _scene_exit_main_pos(saved_sub, false)
+	Game.return_main_label = ""
+	Game.current_submap_id = ""
+	Game.pending_submap_pos = Vector2i(-1, -1)
+	Game.pending_enter_trigger = false
+	Game.change_scene("res://scenes/explore.tscn")
+
+func cheat_teleport_cell(cell: Vector2i) -> void:
+	if map_view == null or map_view.data == null:
+		return
+	var max_idx: int = maxi(0, map_view.data.size - 1)
+	var tx: int = clampi(cell.x, 0, max_idx)
+	var ty: int = clampi(cell.y, 0, max_idx)
+	var dst := Vector2i(tx, ty)
+	_path.clear()
+	_clear_pending_enter()
+	_step_active = false
+	_moving = false
+	map_view.place_player(dst, map_view.cell_anchor(tx, ty))
+	_arrive_cell = dst
+	_portal_armed = false
+	if camera != null:
+		camera.global_position = map_view.player_world
+		camera.reset_smoothing()
+	_sync_ctx_player()
+	_sync_followers_roster(true)
+	_refresh_hud()
