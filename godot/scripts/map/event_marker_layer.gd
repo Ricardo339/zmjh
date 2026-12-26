@@ -7,6 +7,14 @@ extends Control
 var map_view: MapView = null
 var _main_labels: Array = []
 var _labels_ready: bool = false
+var _sign_hits: Dictionary = {}
+var destination := Vector2i(-1, -1)
+
+func sign_at(point: Vector2) -> Vector2i:
+	for box: Rect2 in _sign_hits:
+		if box.has_point(point):
+			return _sign_hits[box]
+	return Vector2i(-1, -1)
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -57,6 +65,15 @@ func _draw() -> void:
 	var vp := get_viewport_rect().size
 	var cam_center := cam.get_screen_center_position()
 
+	_sign_hits.clear()
+	if destination.x >= 0:
+		var xf := map_view.get_global_transform_with_canvas()
+		var dest := xf * map_view.ground_center(destination)
+		var x := xf.x * map_view.data.cell_w * map_view.S * 0.5
+		var y := xf.y * map_view.data.cell_h * map_view.S * 0.5
+		var ring := PackedVector2Array([dest - x, dest - y, dest + x, dest + y, dest - x])
+		draw_polyline(ring, Color(0.03, 0.12, 0.11, 0.80), 6, true)
+		draw_polyline(ring, Color(1.0, 0.85, 0.42), 3, true)
 	# 1. 大地图建筑旁竖排地名牌
 	if not map_view.data.is_submap:
 		_draw_main_map_signs(cam_center, vp)
@@ -125,7 +142,7 @@ func _draw_main_map_signs(cam_center: Vector2, vp: Vector2) -> void:
 		var ex: int = int(it["x"])
 		var ey: int = int(it["y"])
 		var world := map_view.cell_anchor(ex, ey)
-		var screen_pt := world - cam_center + vp * 0.5
+		var screen_pt := map_view.get_global_transform_with_canvas() * world
 		if screen_pt.x < -80.0 or screen_pt.x > vp.x + 80.0 or screen_pt.y < -140.0 or screen_pt.y > vp.y + 120.0:
 			continue
 		var sid: int = int(it["scene_id"])
@@ -138,9 +155,9 @@ func _draw_main_map_signs(cam_center: Vector2, vp: Vector2) -> void:
 
 		var label_text: String = String(it["name"])
 		var char_count := label_text.length()
-		var font_size := 15
-		var char_h := 18.0
-		var box_w := 26.0
+		var font_size := MobileUI.size_for(23, 18) if MobileUI.active else 15
+		var char_h := float(font_size + 3)
+		var box_w := float(font_size + 11)
 		var box_h := float(char_count) * char_h + 18.0
 		# 置于建筑左上侧，避免遮挡入口门格
 		var rect := Rect2(screen_pt.x - 52.0, screen_pt.y - box_h - 10.0, box_w, box_h)
@@ -150,6 +167,7 @@ func _draw_main_map_signs(cam_center: Vector2, vp: Vector2) -> void:
 			if (pr as Rect2).intersects(rect):
 				rect.position.x = (pr as Rect2).end.x + 4.0
 		placed_rects.append(rect)
+		_sign_hits[rect.grow(4.0)] = Vector2i(ex, ey)
 
 		# 宋瓷月白金边竖排地名牌：柔和阴影 + 月白/淡青底 + 铜金细边 + 朱砂顶饰 + 墨色竖排字
 		var shadow_r := Rect2(rect.position + Vector2(2, 2), rect.size)
@@ -165,5 +183,5 @@ func _draw_main_map_signs(cam_center: Vector2, vp: Vector2) -> void:
 		var text_col := UITheme.SW_INK if unlocked else UITheme.SW_INK_MUTED
 		for ci in char_count:
 			var ch := label_text.substr(ci, 1)
-			var cy := rect.position.y + 21.0 + float(ci) * char_h
+			var cy := rect.position.y + font_size + 6.0 + float(ci) * char_h
 			draw_string(font, Vector2(rect.position.x, cy), ch, HORIZONTAL_ALIGNMENT_CENTER, box_w, font_size, text_col)

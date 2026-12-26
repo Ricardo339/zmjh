@@ -59,6 +59,12 @@ func _build_background() -> void:
 	grad_tex.fill_to = Vector2(1.0, 0.5)
 
 	var veil := TextureRect.new()
+	if MobileUI.active:
+		# 横屏拉伸时让遮罩平滑过渡，保留地图本身的像素纹理设置。
+		veil.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		grad_tex.width = 512
+		grad.set_color(1, Color(UITheme.SW_IVORY, 0.62))
+		grad.set_color(3, Color(UITheme.SW_IVORY, 0.04))
 	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
 	veil.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	veil.stretch_mode = TextureRect.STRETCH_SCALE
@@ -75,6 +81,10 @@ func _build_menu() -> void:
 	margin.add_theme_constant_override("margin_bottom", 40)
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(margin)
+	if MobileUI.active:
+		MobileUI.protect_edges(margin)
+		margin.add_theme_constant_override("margin_top", 18)
+		margin.add_theme_constant_override("margin_bottom", 16)
 
 	var root_col := VBoxContainer.new()
 	root_col.add_theme_constant_override("separation", 12)
@@ -139,7 +149,8 @@ func _build_menu() -> void:
 	title.add_theme_font_override("font", UITheme.load_font())
 	title_stack.add_child(title)
 
-	col.add_child(_spacer(10))
+	if not MobileUI.active:
+		col.add_child(_spacer(10))
 
 	# 黄铜细线分隔
 	var rule := ColorRect.new()
@@ -149,7 +160,8 @@ func _build_menu() -> void:
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(rule)
 
-	col.add_child(_spacer(14))
+	if not MobileUI.active:
+		col.add_child(_spacer(14))
 
 	_add_menu_button(col, "开始新游戏", "", _on_new_game, true)
 	if FangyuanSystemScript.has_exit_suspend():
@@ -184,10 +196,16 @@ func _build_menu() -> void:
 	var ver := Label.new()
 	ver.name = "VersionLabel"
 	ver.text = APP_VERSION
+	if OS.has_feature("controller_test"):
+		ver.text = "v" + String(ProjectSettings.get_setting("application/config/version")) + "  手柄测试"
 	ver.add_theme_font_size_override("font_size", 14)
 	ver.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	bottom.add_child(ver)
+	if MobileUI.active:
+		foot.text = "轻触选择　·　系统返回键返回上一级"
+		ver.text = "Android  " + String(ProjectSettings.get_setting("application/config/version"))
+		MobileUI.readable(bottom, MobileUI.size_for(21, 18))
 
 func _spacer(h: int) -> Control:
 	var c := Control.new()
@@ -255,6 +273,11 @@ func _add_menu_button(parent: VBoxContainer, label: String, sub: String, cb: Cal
 	e.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	e.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(e)
+	if MobileUI.active:
+		btn.custom_minimum_size = Vector2(644, 62 if FangyuanSystemScript.has_exit_suspend() else 69)
+		l.add_theme_font_size_override("font_size", MobileUI.size_for(35, 27))
+		e.add_theme_font_size_override("font_size", MobileUI.size_for(24, 18))
+		e.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
 	var apply_highlight := func(active: bool):
 		if is_primary:

@@ -396,6 +396,18 @@ func _build() -> void:
 	(_wheel_zone as HBoxContainer).alignment = BoxContainer.ALIGNMENT_CENTER
 	(_wheel_zone as HBoxContainer).add_theme_constant_override("separation", 14)
 	wheel_host.add_child(_wheel_zone)
+	if MobileUI.active:
+		MobileUI.protect_edges(self)
+		_subheading_label.hide()
+		MobileUI.readable(top_bar, MobileUI.size_for(22, 19), 54)
+		MobileUI.readable(right_col, MobileUI.size_for(20, 18), 64)
+		_action_btn.add_theme_font_size_override("font_size", MobileUI.size_for(25, 22))
+		top_bar_card.offset_bottom = 90
+		preview_card.offset_top = 104
+		preview_card.offset_bottom = -240
+		wheel_host.offset_top = -232
+		prev_btn.custom_minimum_size = Vector2(64, 64)
+		next_btn.custom_minimum_size = Vector2(64, 64)
 
 func _make_meta_card(parent: VBoxContainer, cap_txt: String) -> Label:
 	var card := PanelContainer.new()
@@ -568,6 +580,8 @@ func _add_jade_disc(idx: int, slot: int) -> void:
 	nm_lbl.add_theme_color_override("font_color", UITheme.SW_INK_SOFT if exists else UITheme.SW_INK_MUTED)
 	nm_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inner.add_child(nm_lbl)
+	if MobileUI.active:
+		nm_lbl.add_theme_font_size_override("font_size", MobileUI.size_for(19, 17))
 
 	var cap := Label.new()
 	cap.text = "Lv.%d" % int(meta.get("level", 1)) if exists else "空"
@@ -575,6 +589,8 @@ func _add_jade_disc(idx: int, slot: int) -> void:
 	cap.add_theme_font_size_override("font_size", 11)
 	cap.add_theme_color_override("font_color", UITheme.SW_BRASS_LIGHT if is_focus else Color(UITheme.SW_IVORY, 0.86))
 	col.add_child(cap)
+	if MobileUI.active:
+		cap.add_theme_font_size_override("font_size", MobileUI.size_for(18, 16))
 
 func _on_execute_focused() -> void:
 	var slot := int(SaveSystem.PLAYER_SLOT_IDS[_focus_idx])

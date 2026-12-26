@@ -117,6 +117,10 @@ func _ready() -> void:
 	_footer_lbl.add_theme_font_size_override("font_size", 12)
 	_footer_lbl.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
 	col.add_child(_footer_lbl)
+	if MobileUI.active:
+		MobileUI.readable(col, MobileUI.size_for(20, 17), MobileUI.size_for(44, 36))
+		hide_btn.custom_minimum_size.x = hide_btn.custom_minimum_size.y
+		_footer_lbl.add_theme_color_override("font_color", UITheme.SW_INK_SOFT)
 
 func _style_tiny_btn(btn: Button) -> void:
 	UITheme.style_sw_button(btn, "normal", 6, 2)

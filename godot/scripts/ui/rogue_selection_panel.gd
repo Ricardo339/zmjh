@@ -296,6 +296,9 @@ func _build_ui() -> void:
 	hint.add_theme_font_size_override("font_size", 13)
 	hint.add_theme_color_override("font_color", Color(UITheme.SW_IVORY_PURE, 0.86))
 	root_col.add_child(hint)
+	if MobileUI.active:
+		hint.text = "轻触卡牌选定一策"
+		MobileUI.readable(root_col, MobileUI.size_for(19, 17), 56)
 
 func _apply_focus(idx: int) -> void:
 	if _choices.is_empty():

@@ -28,6 +28,10 @@ var _events_data: Array = []
 ## 事件精灵 / NPC 立绘缓存：current_pic -> {tex, frame}（缺表 / 缺图记 null）。
 var _npc_cache: Dictionary = {}
 var _cannot_walk_cells: Dictionary = {}
+var _active_cells: Dictionary = {}
+var _pick_stack: Array[Dictionary] = []
+var _pick_bounds := Rect2()
+var _alpha_masks: Dictionary = {}
 var _npc_tracks: Dictionary = {}
 var _npc_tracks_initialized: bool = false
 
@@ -71,6 +75,7 @@ var _idle_grace := 0.0
 var _last_cam_center := Vector2.INF
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	# 倍率必须在 load_map 之前按设置生效：load_map 用 cell_anchor() 算 player_world，
 	# 若先按默认 S=3 算好、之后才由 explore 改 S，player_world 会停在旧倍率坐标上，
 	# 相机跟着跑到地图边界外（实测 S=2 时相机落在 S=2 坐标的 (480,240)，即越界一格），
@@ -134,6 +139,8 @@ func _group_for_precision(level: String) -> String:
 	return one_x if FileAccess.file_exists(one_x_json) else data.tile_group
 
 func _load_atlas_for_precision() -> void:
+	_alpha_masks.clear()
+	_pick_stack.clear()
 	var level := "hd"
 	if Game and Game.settings:
 		level = Game.settings.precision
@@ -334,7 +341,15 @@ func cell_anchor(x: int, y: int) -> Vector2:
 		(x - y) * half_w + data.size * half_w,
 		(x + y) * half_h + data.cell_h) * S
 
-## 世界坐标反推最近格（供后续点击寻路使用；里程碑一不参与移动）
+## 子图锚点在地砖底端。点选和落点标记用菱形中心，人物和行船仍按原锚点定位。
+func ground_center(cell: Vector2i) -> Vector2:
+	var anchor := cell_anchor(cell.x, cell.y)
+	return anchor - Vector2(0, data.cell_h * S * 0.5) if data.is_submap else anchor
+
+func ground_cell(point: Vector2) -> Vector2i:
+	return world_to_cell(point + Vector2(0, data.cell_h * S * 0.5) if data.is_submap else point)
+
+## 世界坐标反推最近锚点。
 func world_to_cell(world_pos: Vector2) -> Vector2i:
 	var half_w := data.cell_w / 2.0
 	var half_h := data.cell_h / 2.0
@@ -346,6 +361,8 @@ func world_to_cell(world_pos: Vector2) -> Vector2i:
 	return Vector2i(x, y)
 
 func _draw() -> void:
+	_pick_stack.clear()
+	_pick_bounds = Rect2()
 	if data == null or atlas == null:
 		return
 
@@ -387,7 +404,7 @@ func _draw() -> void:
 				_draw_tile(eid, x, y, false)
 			var sid := data.surface_id(x, y)
 			if sid != 0:
-				_draw_tile(sid, x, y, false)
+				_draw_tile(sid, x, y, false, true)
 			var bid := data.building_id(x, y)
 			if bid != 0:
 				items.append({"s": data.building_depth_s(x, y), "cx": float(x), "layer": 2, "x": x, "y": y, "id": bid})
@@ -477,7 +494,7 @@ func _draw() -> void:
 			if _npc_asset(draw_pic) == null:
 				continue
 			items.append({"s": npc_s, "cx": npc_cx, "layer": 3,
-				"x": nx, "y": ny, "id": -1, "npc": draw_pic, "world": npc_world})
+				"x": nx, "y": ny, "id": -1, "npc": draw_pic, "world": npc_world, "event": e})
 
 	# 排序：深度 s 升序，同值 x 升序；同格内 building→人物/NPC
 	items.sort_custom(func(a, b):
@@ -512,7 +529,7 @@ static func _event_kind(e: Dictionary) -> String:
 		return "pass" if int(e.get("cannot_walk", 1)) != 1 else ""
 	return ""
 
-func _draw_tile(id: int, x: int, y: int, is_player: bool) -> void:
+func _draw_tile(id: int, x: int, y: int, is_player: bool, pickable_layer: bool = false) -> void:
 	var frames := atlas.get_frames(id)
 	if frames.is_empty():
 		return
@@ -534,12 +551,22 @@ func _draw_tile(id: int, x: int, y: int, is_player: bool) -> void:
 			frame_anchor.y = Vector2(sf.anchor).y / ts
 	var top_left: Vector2 = anchor - frame_anchor * S
 	var dest := Rect2(top_left, frame.rect.size / ts * S)
-	draw_texture_rect_region(tex, dest, frame.rect, Color(1, 1, 1, 1), false)
+	# 非整数缩放和移动时，最外侧采样点偶尔落进图集透明边，露出下一层的亮墙。
+	# 只内收源纹理的取样范围，保持拼块的屏幕位置、尺寸和相机补间不变。
+	var region: Rect2 = frame.rect
+	if data.is_submap and not is_player:
+		region = region.grow(-0.03125)
+	draw_texture_rect_region(tex, dest, region)
+	# 主角与跟随者允许穿透点选，站在物件前面也能继续操作。
+	if data.is_submap and pickable_layer and not is_player:
+		var ev: Dictionary = _active_cells.get(Vector2i(x, y), {})
+		# 水盆一类事件没有独立立绘，直接画在建筑或装饰层。
+		_record_sprite(tex, dest, region, ev if int(ev.get("current_pic", 0)) <= 0 else {})
 
 func _draw_item(it: Dictionary) -> void:
 	if int(it.layer) == 3 and not player_on_ship and _draw_custom_hero_walk():
 		return
-	_draw_tile(int(it.id), int(it.x), int(it.y), int(it.layer) == 3)
+	_draw_tile(int(it.id), int(it.x), int(it.y), int(it.layer) == 3, true)
 
 ## 古月方源等拥有独立 walk<id>.png 的特殊畅想主角：在大地图与子地图直接渲染专属玄袍行走图。
 func _draw_custom_hero_walk() -> bool:
@@ -646,7 +673,46 @@ func _draw_npc_item(it: Dictionary) -> void:
 	var anchor: Vector2 = anchor_v if anchor_v is Vector2 else cell_anchor(int(it["x"]), int(it["y"]))
 	var ts: float = maxf(0.001, float(asset.get("tile_scale", 1.0)))
 	var fa := Vector2(float(frame.get("dx", 0)), float(frame.get("dy", 0))) / ts
-	draw_texture_rect_region(tex, Rect2(anchor - fa * S, rect.size / ts * S), rect, Color(1, 1, 1, 1), false)
+	var dest := Rect2(anchor - fa * S, rect.size / ts * S)
+	draw_texture_rect_region(tex, dest, rect)
+	_record_sprite(tex, dest, rect, it.event if _event_kind(it.event) == "active" else {})
+
+## 记录当前动画帧和插值位置。只保留可互动对象，以及之后可能遮住它们的前景。
+func _record_sprite(tex: Texture2D, dest: Rect2, region: Rect2, ev: Dictionary) -> void:
+	if not ev.is_empty():
+		_pick_bounds = dest if _pick_stack.is_empty() else _pick_bounds.merge(dest)
+	elif _pick_stack.is_empty() or not _pick_bounds.intersects(dest):
+		return
+	_pick_stack.append({"dest": dest, "region": region, "tex": tex, "event": ev})
+
+## 透明边角仍能点到身后的地面。每张图集只在首次命中时读一次，之后只查一位。
+func _opaque_at(tex: Texture2D, pixel: Vector2i) -> bool:
+	if not _alpha_masks.has(tex):
+		var image := tex.get_image()
+		var mask: BitMap
+		if image != null and not image.is_empty() and (not image.is_compressed() or image.decompress() == OK):
+			mask = BitMap.new()
+			mask.create_from_image_alpha(image, 0.1)
+		_alpha_masks[tex] = mask
+	var alpha: BitMap = _alpha_masks[tex]
+	return alpha == null or alpha.get_bitv(pixel)
+
+func active_sprite_at(point: Vector2) -> Dictionary:
+	if not _pick_bounds.has_point(point):
+		return {}
+	for i in range(_pick_stack.size() - 1, -1, -1):
+		var it := _pick_stack[i]
+		var dest: Rect2 = it.dest
+		if not dest.has_point(point):
+			continue
+		var region: Rect2 = it.region
+		var src := region.position + (point - dest.position) / dest.size * region.size
+		if _opaque_at(it.tex, Vector2i(src.floor())):
+			return it.event
+	return {}
+
+func active_event_at(cell: Vector2i) -> Dictionary:
+	return _active_cells.get(cell, {})
 
 func _sync_npc_tracks() -> void:
 	if data == null or not data.is_submap:
@@ -807,6 +873,9 @@ func can_walk(nx: int, ny: int) -> bool:
 	return data != null and not data.is_blocked(nx, ny)
 
 func _rebuild_cannot_walk_cells() -> void:
+	_active_cells.clear()
+	_pick_stack.clear()
+	queue_redraw()
 	_cannot_walk_cells.clear()
 	for e in events:
 		if not (e is Dictionary):
@@ -816,6 +885,8 @@ func _rebuild_cannot_walk_cells() -> void:
 		var y := int(ev.get("y", -1))
 		if x <= 0 or y <= 0:
 			continue
+		if _event_kind(ev) == "active":
+			_active_cells.get_or_add(Vector2i(x, y), ev)
 		var blocked := int(ev.get("cannot_walk", 0)) == 1
 		if not blocked and int(ev.get("event3", -1)) <= 0:
 			# 原版 SceneCanPass 只按 D0 判阻挡（src: dream_v2_zh.lua:15634-15646），但内容层里有

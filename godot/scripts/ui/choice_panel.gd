@@ -91,6 +91,10 @@ func _build() -> void:
 	_hint.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	col.add_child(_hint)
+	if MobileUI.active:
+		_body.custom_minimum_size.x = 860
+		MobileUI.readable(col, MobileUI.size_for(26, 22))
+		_hint.add_theme_font_size_override("font_size", MobileUI.size_for(21, 18))
 
 ## 打开并等待结果。spec:
 ##  mode: "menu"（选项列表）/ "msg"（消息+按钮）/ "wait"（等待任意键）
@@ -116,7 +120,7 @@ func _configure(spec: Dictionary) -> void:
 	var body_raw: String = str(spec.get("body", ""))
 	var body_bb: String = _recolor_bbcode_for_ivory(DialogueTextParser.to_bbcode(body_raw, "", true))
 	_allow_cancel = bool(spec.get("allow_cancel", false))
-	_page_size = int(spec.get("page_size", 0))
+	_page_size = 0 if MobileUI.active else int(spec.get("page_size", 0))
 	_page = 0
 	_index = clampi(int(spec.get("default_index", 0)), 0, maxi(0, _items.size() - 1))
 	_title.text = title_text
@@ -128,6 +132,10 @@ func _configure(spec: Dictionary) -> void:
 	_rebuild()
 
 func _hint_text() -> String:
+	if MobileUI.active:
+		if _mode == "wait":
+			return "轻触继续"
+		return "轻触选择 · 返回键取消" if _allow_cancel else "轻触选择"
 	if _mode == "wait":
 		return "点击 / 按任意键继续"
 	if _allow_cancel:
@@ -150,6 +158,8 @@ func _rebuild() -> void:
 		end = mini(_items.size(), start + _page_size)
 	var rows := end - start
 	_scroll.custom_minimum_size = Vector2(660, clampf(rows * 52.0, 52.0, 364.0))
+	if MobileUI.active:
+		_scroll.custom_minimum_size = Vector2(860, mini(rows, 5) * 78)
 	for i in range(start, end):
 		var b := Button.new()
 		b.text = _items[i]
@@ -157,6 +167,10 @@ func _rebuild() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.add_theme_font_size_override("font_size", 19)
+		if MobileUI.active:
+			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			b.custom_minimum_size.y = 70
+			b.add_theme_font_size_override("font_size", MobileUI.size_for(26, 22))
 		b.pressed.connect(_on_button_pressed.bind(i))
 		_list.add_child(b)
 		_buttons.append(b)

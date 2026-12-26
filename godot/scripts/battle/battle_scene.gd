@@ -726,6 +726,15 @@ class TimeBarControl extends Control:
 class UnitStatusCard extends Control:
 	var owner_scene: Node = null
 
+	# 头像旁的长招式和带加成的数值按实际行宽回退字号，普通短行放大。
+	func _fit_size(font: Font, text: String, width: float, original: int, mobile: int) -> int:
+		if not MobileUI.active:
+			return original
+		var px := mobile if MobileUI.phone else maxi(original, mobile - 1)
+		while px > original and font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > width:
+			px -= 1
+		return px
+
 	func _draw() -> void:
 		if owner_scene == null:
 			return
@@ -768,7 +777,7 @@ class UnitStatusCard extends Control:
 			side_txt = "自动 · Lv %d" % int(u.get("level", 1))
 		else:
 			side_txt = "我方 · Lv %d" % int(u.get("level", 1))
-		draw_string(font, Vector2(tx, 54), side_txt, HORIZONTAL_ALIGNMENT_LEFT, tw, 13, UITheme.SW_INK_SOFT)
+		draw_string(font, Vector2(tx, 54), side_txt, HORIZONTAL_ALIGNMENT_LEFT, tw, 17 if MobileUI.active else 13, UITheme.SW_INK_SOFT)
 		var sk_txt := String(u.get("skill", ""))
 		if sk_txt.is_empty():
 			sk_txt = "普通拳脚"
@@ -776,7 +785,7 @@ class UnitStatusCard extends Control:
 			var slv_disp: int = int(u.get("skill_level", 1))
 			var lv_tag: String = "极" if slv_disp >= 11 else ("%d重" % slv_disp)
 			sk_txt = "%s %s" % [sk_txt, lv_tag]
-		draw_string(font, Vector2(tx, 75), sk_txt, HORIZONTAL_ALIGNMENT_LEFT, tw, 14, Color(0.60, 0.41, 0.10))
+		draw_string(font, Vector2(tx, 75), sk_txt, HORIZONTAL_ALIGNMENT_LEFT, tw, _fit_size(font, sk_txt, tw, 14, 18), Color("#785217") if MobileUI.active else Color(0.60, 0.41, 0.10))
 		var ajc := int(u.get("atk_jc", 0)) + int(u.get("atkjc", 0))
 		var djc := int(u.get("def_jc", 0)) + int(u.get("defjc", 0))
 		var gjc := int(u.get("agi_jc", 0)) + int(u.get("spdjc", 0))
@@ -786,15 +795,16 @@ class UnitStatusCard extends Control:
 			int(u.get("agi", 0)), ("(+%d)" % gjc) if gjc > 0 else "",
 		]
 		draw_string(font, Vector2(tx, 95), stat_str,
-			HORIZONTAL_ALIGNMENT_LEFT, tw, 13, UITheme.SW_INK)
+			HORIZONTAL_ALIGNMENT_LEFT, tw, _fit_size(font, stat_str, tw, 13, 17), UITheme.SW_INK)
 		var rates_v: Variant = u.get("rates", {})
 		var rates_d: Dictionary = rates_v as Dictionary if rates_v is Dictionary else {}
 		var r_combo: int = int(rates_d.get("combo", 0))
 		var r_crit: int = int(rates_d.get("crit", 0))
 		var r_fx: int = int(rates_d.get("fx", 0))
 		var r_cdmg: int = int(rates_d.get("crit_dmg", 135))
-		draw_string(font, Vector2(tx, 114), "连%d%% 暴%d%% 特%d%% 伤%d%%" % [r_combo, r_crit, r_fx, r_cdmg],
-			HORIZONTAL_ALIGNMENT_LEFT, tw, 12, Color(0.11, 0.44, 0.36))
+		var rate_line := "连%d%% 暴%d%% 特%d%% 伤%d%%" % [r_combo, r_crit, r_fx, r_cdmg]
+		draw_string(font, Vector2(tx, 114), rate_line,
+			HORIZONTAL_ALIGNMENT_LEFT, tw, _fit_size(font, rate_line, tw, 12, 16), Color(0.11, 0.44, 0.36))
 
 		# 中部：命 / 内 / 体 三条属性槽
 		var by := 130.0
@@ -850,12 +860,12 @@ class UnitStatusCard extends Control:
 		draw_rect(tpill_rect, Color(UITheme.SW_CELADON, 0.65))
 		draw_rect(tpill_rect, Color(accent.r, accent.g, accent.b, 0.55), false, 1.0)
 		var t_disp: String = ("天赋 · %s" % tname) if not tname.is_empty() else "天赋 · 江湖本色"
-		draw_string(font, Vector2(22.0, tpill_y + 17.0), t_disp, HORIZONTAL_ALIGNMENT_LEFT, w - 44.0, 13, UITheme.SW_INK)
+		draw_string(font, Vector2(22.0, tpill_y + 17.0), t_disp, HORIZONTAL_ALIGNMENT_LEFT, w - 44.0, _fit_size(font, t_disp, w - 44, 13, 17), UITheme.SW_INK)
 		# Round 87：状态文字（原版 DrawStatus 列表 src: 116406-116720 中本引擎已建模的状态），最多 2 行
 		var slines87: PackedStringArray = _status_lines(u)
 		for si87 in range(mini(2, slines87.size())):
 			draw_string(font, Vector2(16.0, tpill_y + 40.0 + 18.0 * float(si87)), slines87[si87],
-				HORIZONTAL_ALIGNMENT_LEFT, w - 32.0, 12, UITheme.SW_INK_SOFT)
+				HORIZONTAL_ALIGNMENT_LEFT, w - 32.0, _fit_size(font, slines87[si87], w - 32, 12, 15), UITheme.SW_INK_SOFT)
 
 	const DRUG_STATUS_NAME := {"XH": "小还丹", "TX": "天香断续膏", "HY": "黑玉断续膏", "BY": "白云熊胆丸",
 		"TQ": "田七鲨胆散", "JH": "九花玉露丸", "JZ": "九转熊蛇丸", "WC": "无常丹", "TW": "天王保命丹",
@@ -981,7 +991,7 @@ class UnitStatusCard extends Control:
 		return out87
 
 	func _draw_stat_bar(font: Font, x: float, y: float, w: float, tag: String, cur: int, mx: int, col: Color) -> void:
-		draw_string(font, Vector2(x, y + 17), tag, HORIZONTAL_ALIGNMENT_LEFT, 26, 15, UITheme.SW_INK)
+		draw_string(font, Vector2(x, y + 17), tag, HORIZONTAL_ALIGNMENT_LEFT, 26, 18 if MobileUI.active else 15, UITheme.SW_INK)
 		var bx := x + 28.0
 		var bw := w - 28.0
 		var bh := 22.0
@@ -992,12 +1002,17 @@ class UnitStatusCard extends Control:
 			draw_rect(Rect2(bx, y, bw * ratio, bh * 0.42), Color(1, 1, 1, 0.22))
 		draw_rect(Rect2(bx, y, bw, bh), Color(UITheme.SW_BRASS, 0.52), false, 1.1)
 		var txt := "%d / %d" % [cur, mx]
-		draw_string(font, Vector2(bx + 1, y + 17), txt, HORIZONTAL_ALIGNMENT_CENTER, bw, 14, Color(0, 0, 0, 0.45))
-		draw_string(font, Vector2(bx, y + 16), txt, HORIZONTAL_ALIGNMENT_CENTER, bw, 14, Color(0.99, 0.99, 0.99))
+		var px := 18 if MobileUI.active else 14
+		if MobileUI.active:
+			draw_string_outline(font, Vector2(bx, y + 16), txt, HORIZONTAL_ALIGNMENT_CENTER, bw, px, 3, Color(0.07, 0.08, 0.09, 0.65))
+		else:
+			draw_string(font, Vector2(bx + 1, y + 17), txt, HORIZONTAL_ALIGNMENT_CENTER, bw, px, Color(0, 0, 0, 0.45))
+		draw_string(font, Vector2(bx, y + 16), txt, HORIZONTAL_ALIGNMENT_CENTER, bw, px, Color(0.99, 0.99, 0.99))
 
 	func _draw_kv(font: Font, x: float, y: float, w: float, k: String, v: String, vcol: Color) -> void:
-		draw_string(font, Vector2(x, y), k, HORIZONTAL_ALIGNMENT_LEFT, 48, 14, UITheme.SW_INK_MUTED)
-		draw_string(font, Vector2(x + 42, y), v, HORIZONTAL_ALIGNMENT_RIGHT, w - 42, 14, vcol)
+		var px := 18 if MobileUI.active else 14
+		draw_string(font, Vector2(x, y), k, HORIZONTAL_ALIGNMENT_LEFT, 48, px, UITheme.SW_INK_SOFT if MobileUI.active else UITheme.SW_INK_MUTED)
+		draw_string(font, Vector2(x + 42, y), v, HORIZONTAL_ALIGNMENT_RIGHT, w - 42, _fit_size(font, v, w - 42, 14, px), vcol)
 
 var units: Array = []
 var _head: Dictionary = {}
@@ -1470,6 +1485,10 @@ var _result_alloc_undo_btn: Button
 var _result_back_btn: Button
 var _pending_alloc: Dictionary = {"攻击力": 0, "防御力": 0, "轻功": 0}
 var _menu_panel: Control
+var _touch_stick: Control
+var _touch_confirm: Button
+var _touch_repeat := 0.0
+var _touch_dir := -1
 var _move_btn: Button
 var _attack_btn: Button
 var _doctor_btn: Button
@@ -1639,6 +1658,8 @@ func _ready() -> void:
 		_refresh_prep_panel()
 		if _status_label != null:
 			_status_label.text = "战前准备：勾选出战人员后点击「开始战斗」（或按 Enter / Space 开战），悬停地图可查看敌方状态"
+			if MobileUI.active:
+				_status_label.text = "勾选出战人员后，点「开始战斗」"
 	elif not _offer_preformation() and not _offer_pre_huanhua() and not _special_start_msgs.is_empty() and _status_label != null:
 		_status_label.text = "；".join(_special_start_msgs)
 	var fixed_bgm: String = SpecialRules.fixed_bgm_for(_battle_war_id)
@@ -2583,6 +2604,8 @@ func _is_ai_controlled(u: Dictionary) -> bool:
 	return _global_auto or bool(u.get("auto_ai", false))
 
 func _process(delta: float) -> void:
+	if _touch_stick != null:
+		_update_touch_grid(delta)
 	if not _talent_unit.is_empty() and _talent_popup.visible:
 		_refresh_talent_vitals()
 	var is_headless: bool = DisplayServer.get_name() == "headless"
@@ -3029,6 +3052,8 @@ func _pick_actor() -> void:
 						var sk_txt := sname if not sname.is_empty() else "普通拳脚"
 						_status_label.text = "轮到 %s 行动 · 招式「%s」（%s） · 可先「移动」靠近再「攻击」，或按 O 切换「自动」" % [
 							_actor.name, sk_txt, _aim_hint(rinfo)]
+						if MobileUI.active:
+							_status_label.text = "%s · %s（%s） · 可先移动，再点攻击" % [_actor.name, sk_txt, _aim_hint(rinfo)]
 
 func _nearest_foe(actor: Dictionary) -> Dictionary:
 	var best: Dictionary = {}
@@ -3673,6 +3698,8 @@ func _do_move() -> void:
 		if first_mc is Vector2i:
 			_hover_cell = first_mc as Vector2i
 	_status_label.text = "点击或按方向键/空格确认蓝色高亮格移动 %s（移动力 %d 格，右键或 Esc 返回）" % [_actor.name, _move_range_of(_actor)]
+	if MobileUI.active:
+		_status_label.text = "%s · 点蓝色格移动，最多 %d 格 · 点返回取消" % [_actor.name, _move_range_of(_actor)]
 
 ## 我方 UI 点击「攻击」：进入射程选格模式（严格按当前武功射程校验，不再隔空打人）
 func _start_attack_mode() -> void:
@@ -3702,6 +3729,8 @@ func _start_attack_mode() -> void:
 		sk_name = "普通拳脚"
 	_refresh_attack_preview()
 	_status_label.text = "「%s」%s · 青色可选，红色杀伤 · 空格确认，右键返回" % [sk_name, _aim_hint(rinfo)]
+	if MobileUI.active:
+		_status_label.text = "「%s」%s · 点青色格出招，红色为伤害范围" % [sk_name, _aim_hint(rinfo)]
 	_open_skill_menu_if_multi()
 
 ## 执行对指定射程格的攻击（支持点/线/十字/面范围内的全部敌方目标）
@@ -4649,9 +4678,17 @@ func _battle_spend_gold(amount: int) -> bool:
 	ctx.gold = new_gold
 	return true
 
+func _battle_popup() -> PopupMenu:
+	var popup := PopupMenu.new()
+	if MobileUI.active:
+		popup.add_theme_font_size_override("font_size", MobileUI.size_for(28, 22))
+		popup.add_theme_constant_override("v_separation", MobileUI.size_for(26, 21))
+		popup.add_theme_color_override("font_disabled_color", Color("#a6a6a6"))
+	return popup
+
 func _open_badao_menu() -> void:
 	if _badao_menu == null:
-		_badao_menu = PopupMenu.new()
+		_badao_menu = _battle_popup()
 		add_child(_badao_menu)
 		_badao_menu.add_item("阴性", 0)
 		_badao_menu.add_item("阳性", 1)
@@ -4773,7 +4810,7 @@ func _execute_tgrts_wuchang(mode: String) -> void:
 ## Round 85：基础/扩展特色指令二选一菜单（同寿 / 号令）
 func _open_tgrts_pick_menu(base_cmd: Dictionary, alt_cmd: Dictionary) -> void:
 	if _tgrts_pick_menu == null:
-		_tgrts_pick_menu = PopupMenu.new()
+		_tgrts_pick_menu = _battle_popup()
 		add_child(_tgrts_pick_menu)
 		_tgrts_pick_menu.id_pressed.connect(_on_tgrts_pick_menu_id)
 	_tgrts_pick_menu.clear()
@@ -4956,7 +4993,7 @@ func _open_fashu_menu() -> void:
 			_status_label.text = "%s 尚未参悟法术" % _actor.name
 		return
 	if _fashu_menu == null:
-		_fashu_menu = PopupMenu.new()
+		_fashu_menu = _battle_popup()
 		add_child(_fashu_menu)
 		_fashu_menu.id_pressed.connect(_on_fashu_menu_id)
 	_fashu_menu.clear()
@@ -4986,7 +5023,7 @@ func _execute_tgrts_fashu(zlnum: int) -> void:
 					return
 		_fashu_targets = cands
 		if _fashu_target_menu == null:
-			_fashu_target_menu = PopupMenu.new()
+			_fashu_target_menu = _battle_popup()
 			add_child(_fashu_target_menu)
 			_fashu_target_menu.id_pressed.connect(_on_fashu_target_id)
 		_fashu_target_menu.clear()
@@ -5313,7 +5350,7 @@ func _open_yinjiu_menu() -> void:
 		_execute_tgrts_yinjiu(clampi(int(_actor.get("wine_choice_override", 1)), 1, 5))
 		return
 	if _yinjiu_menu == null:
-		_yinjiu_menu = PopupMenu.new()
+		_yinjiu_menu = _battle_popup()
 		add_child(_yinjiu_menu)
 		_yinjiu_menu.id_pressed.connect(_on_yinjiu_menu_id)
 	_yinjiu_menu.clear()
@@ -5381,7 +5418,7 @@ func _execute_tgrts_huimou() -> void:
 
 func _open_huimou_menu() -> void:
 	if _huimou_menu == null:
-		_huimou_menu = PopupMenu.new()
+		_huimou_menu = _battle_popup()
 		add_child(_huimou_menu)
 		_huimou_menu.id_pressed.connect(_on_huimou_menu_id)
 	_huimou_menu.clear()
@@ -5448,7 +5485,7 @@ func _open_yirong_menu() -> void:
 		return
 	_yirong_items = cands
 	if _yirong_menu == null:
-		_yirong_menu = PopupMenu.new()
+		_yirong_menu = _battle_popup()
 		add_child(_yirong_menu)
 		_yirong_menu.id_pressed.connect(_on_yirong_menu_id)
 	_yirong_menu.clear()
@@ -5519,7 +5556,7 @@ func _open_yushou_popup(mode: String, items: Array) -> void:
 	_yushou_mode = mode
 	_yushou_items = items
 	if _yushou_menu == null:
-		_yushou_menu = PopupMenu.new()
+		_yushou_menu = _battle_popup()
 		add_child(_yushou_menu)
 		_yushou_menu.id_pressed.connect(_on_yushou_menu_id)
 	_yushou_menu.clear()
@@ -5797,7 +5834,7 @@ func _open_huanhua_menu() -> void:
 		return
 	_huanhua_items = items
 	if _huanhua_menu == null:
-		_huanhua_menu = PopupMenu.new()
+		_huanhua_menu = _battle_popup()
 		add_child(_huanhua_menu)
 		_huanhua_menu.id_pressed.connect(_on_huanhua_menu_id)
 	_huanhua_menu.clear()
@@ -5868,7 +5905,7 @@ func _prepare_pre_huanhua() -> bool:
 func _offer_pre_huanhua() -> bool:
 	if DisplayServer.get_name() == "headless" or not _prepare_pre_huanhua():
 		return false
-	_pre_huanhua_menu = PopupMenu.new()
+	_pre_huanhua_menu = _battle_popup()
 	_pre_huanhua_menu.title = "%s · 小无幻化" % _pre_huanhua_target.get("name", "李秋水")
 	add_child(_pre_huanhua_menu)
 	_pre_huanhua_menu.add_item("不幻化，直接开始战斗", -1)
@@ -6757,6 +6794,8 @@ func _do_view() -> void:
 	_release_ui_focus()
 	if _status_label != null:
 		_status_label.text = "查看模式：方向键/鼠标移动光标查看角色，左键查看天赋详情，右键/Esc/Enter 返回"
+		if MobileUI.active:
+			_status_label.text = "点选角色查看天赋详情 · 点返回退出"
 
 func _exit_view() -> void:
 	if _mode != "view":
@@ -12247,6 +12286,9 @@ func _unhandled_input(event: InputEvent) -> void:
 						get_viewport().set_input_as_handled()
 						return
 	if event.is_action_pressed("ui_cancel"):
+		if (MobileUI.active or Game.controls.pad_active) and _item_panel != null and _item_panel.visible:
+			_close_item_menu()
+			return
 		if _aqing_move_pending and _mode == "move":
 			_cancel_extra_move()
 			return
@@ -13531,6 +13573,7 @@ func _build_ui() -> void:
 	_ui_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui_root.theme = sw_theme
 	ui.add_child(_ui_root)
+	MobileUI.protect_edges(_ui_root)
 
 	var head := Label.new()
 	head.name = "Head"
@@ -13680,9 +13723,25 @@ func _build_ui() -> void:
 		Color(UITheme.SW_IVORY_PURE.r, UITheme.SW_IVORY_PURE.g, UITheme.SW_IVORY_PURE.b, 0.94), Color(0.769, 0.604, 0.322, 0.65), 1, 14, 7))
 	_menu_panel.visible = false
 	_ui_root.add_child(_menu_panel)
-	var menu_hbox := HBoxContainer.new()
-	menu_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	menu_hbox.add_theme_constant_override("separation", 3)
+	var menu_hbox: Container
+	if MobileUI.active:
+		# 两排各七个，右边留给人物卡。自动战斗已有独立的顶部按钮。
+		_menu_panel.anchor_left = 0.0
+		_menu_panel.anchor_right = 1.0
+		_menu_panel.offset_left = 22
+		_menu_panel.offset_right = -MobileUI.size_for(486, 446)
+		_menu_panel.offset_top = -200
+		_menu_panel.offset_bottom = -48
+		var grid := GridContainer.new()
+		grid.columns = 7
+		grid.add_theme_constant_override("h_separation", 8)
+		grid.add_theme_constant_override("v_separation", 8)
+		menu_hbox = grid
+	else:
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 3)
+		menu_hbox = row
 	_menu_panel.add_child(menu_hbox)
 	_move_btn = _make_dock_button(menu_hbox, "移动[M]", _do_move)
 	_attack_btn = _make_dock_button(menu_hbox, "攻击[A]", _start_attack_mode)
@@ -14210,12 +14269,183 @@ func _build_ui() -> void:
 	_talent_popup = TalentPopupScript.new()
 	_ui_root.add_child(_talent_popup)
 	_talent_popup.connect("closed", func() -> void: _talent_unit = {})
+	if MobileUI.active:
+		_menu_auto_btn.hide()
+		head.add_theme_font_size_override("font_size", MobileUI.size_for(20, 18))
+		_status_card.pivot_offset = Vector2(356, 492)
+		_status_card.scale = Vector2.ONE * (1.25 if MobileUI.phone else 1.14)
+		_talent_inspect_btn.text = "天赋详情"
+		_talent_inspect_btn.offset_right = -140
+		_talent_inspect_btn.offset_top = -52
+		_talent_inspect_btn.add_theme_font_size_override("font_size", 18)
+		var fold := Button.new()
+		fold.text = "收起"
+		fold.focus_mode = Control.FOCUS_NONE
+		fold.add_theme_font_size_override("font_size", 21)
+		UITheme.style_sw_button(fold, "ink", 10, 4)
+		fold.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+		fold.offset_right = -34
+		fold.offset_left = -166
+		fold.offset_bottom = -28
+		fold.offset_top = -78
+		fold.pressed.connect(func():
+			_status_card.visible = not _status_card.visible
+			fold.text = "收起" if _status_card.visible else "人物状态")
+		_ui_root.add_child(fold)
+		_status_label.add_theme_font_size_override("font_size", MobileUI.size_for(25, 19))
+		_status_label.add_theme_stylebox_override("normal", UITheme.sw_pill_style(Color(0.045, 0.074, 0.08, 0.84), Color.TRANSPARENT, 0, 14, 1))
+		_status_label.offset_right = _menu_panel.offset_right
+		_status_label.offset_top = -44
+		_status_label.offset_bottom = -6
+		_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_rogue_hud_row.position = Vector2(620, 52)
+		_rogue_hud_row.custom_minimum_size.x = clampf(get_viewport_rect().size.x - 1400, 144, 398)
+		_rogue_hud_row.size.x = _rogue_hud_row.custom_minimum_size.x
+		if _special_banner_panel != null:
+			_special_banner_panel.position.y = 116
+			MobileUI.readable(_special_banner_panel, 17)
+		start_btn.text = "开始战斗"
+		_prep_panel.position.y = 228 if _special_banner_panel != null else 116
+		MobileUI.readable(_prep_panel, MobileUI.size_for(20, 18), 52)
+		var back := Button.new()
+		back.text = "返回"
+		back.focus_mode = Control.FOCUS_NONE
+		UITheme.style_sw_button(back, "normal", 12, 6)
+		back.pressed.connect(func(): MobileUI.back(get_viewport()))
+		_ui_root.add_child(back)
+		var left := 24.0
+		for button: Button in [_auto_toggle_btn, _speed_toggle_btn, _cast_report_button, back]:
+			button.add_theme_font_size_override("font_size", MobileUI.size_for(21, 18))
+			button.custom_minimum_size = Vector2(174 if button == _auto_toggle_btn else 126, 58)
+			button.position = Vector2(left, 48)
+			left += button.custom_minimum_size.x + 10
+		_refresh_auto_buttons()
+		for submenu: PanelContainer in [_tactics_panel, _yungong_panel, _item_panel, _skill_panel]:
+			submenu.offset_right = 440
+			submenu.offset_top = -684
+			submenu.offset_bottom = -212
+		_skill_panel.offset_bottom = -MobileUI.size_for(340, 304)
+		_touch_stick = preload("res://scripts/ui/touch_stick.gd").new()
+		_ui_root.add_child(_touch_stick)
+		_touch_stick.offset_top -= 30
+		_touch_stick.offset_bottom -= 30
+		_touch_stick.hide()
+		_touch_confirm = Button.new()
+		_touch_confirm.text = "确认"
+		_touch_confirm.focus_mode = Control.FOCUS_NONE
+		_touch_confirm.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+		_touch_confirm.offset_right = _menu_panel.offset_right
+		_touch_confirm.offset_left = _touch_confirm.offset_right - 145
+		_touch_confirm.offset_top = -154
+		_touch_confirm.offset_bottom = -62
+		_touch_confirm.add_theme_font_size_override("font_size", MobileUI.size_for(30, 25))
+		UITheme.style_sw_button(_touch_confirm, "cinnabar", 14, 7)
+		_touch_confirm.modulate.a = 0.85
+		_touch_confirm.pressed.connect(pad_key.bind(KEY_ENTER))
+		_ui_root.add_child(_touch_confirm)
+		_touch_confirm.hide()
+		MobileUI.readable(_tactics_list, MobileUI.size_for(20, 18), 54)
+		for list: VBoxContainer in [_item_list, _yungong_list, _skill_list]:
+			list.child_entered_tree.connect(_touch_list_row)
 
-func _make_dock_button(parent: HBoxContainer, text: String, cb: Callable) -> Button:
+func pad_grid_active() -> bool:
+	if _over or _prep_open or _formation_offer_open or _pre_huanhua_open or _talent_popup.visible or _cast_report.visible:
+		return false
+	return _formation_active or not _nzqk_control.is_empty() or not _counter_control.is_empty() or _mode in ["move", "attack", "view"] or _is_command_mode()
+
+func pad_panel() -> Control:
+	for panel in [_talent_popup, _result_panel, _prep_panel, _item_panel, _tactics_panel, _yungong_panel, _menu_panel]:
+		if is_instance_valid(panel) and panel.is_visible_in_tree():
+			return panel
+	return null
+
+func pad_key(code: Key) -> void:
+	# 直接送到战棋的选格逻辑，不让上一个按钮的键盘焦点消费确认键。
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.physical_keycode = code
+	event.pressed = true
+	_unhandled_input(event)
+
+func pad_button(btn: int) -> bool:
+	if _replay_playback:
+		if btn == JOY_BUTTON_A:
+			pad_key(KEY_SPACE)
+		elif btn == JOY_BUTTON_B:
+			pad_key(KEY_ESCAPE)
+		return true
+	if _talent_popup.visible or _over or _formation_offer_open or _pre_huanhua_open or _cast_report.visible:
+		return false
+	if btn == JOY_BUTTON_START:
+		if _prep_open:
+			_confirm_prep()
+		else:
+			_toggle_anim_speed()
+		return true
+	if _prep_open:
+		return false
+	if btn == JOY_BUTTON_Y:
+		_toggle_global_auto()
+		return true
+	if btn == JOY_BUTTON_B:
+		pad_key(KEY_ESCAPE)
+		return true
+	if pad_grid_active():
+		if btn == JOY_BUTTON_A:
+			pad_key(KEY_ENTER)
+		elif btn in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER] and _skill_panel.visible:
+			var options: Array[Button] = []
+			var selected := 0
+			for b in _skill_list.get_children():
+				if b is Button and not b.disabled and not b.is_queued_for_deletion():
+					if b.text.begins_with("▶"):
+						selected = options.size()
+					options.append(b)
+			if not options.is_empty():
+				var step := 1 if btn == JOY_BUTTON_RIGHT_SHOULDER else -1
+				options[posmod(selected + step, options.size())].pressed.emit()
+		return true
+	if btn == JOY_BUTTON_X and _menu_open:
+		pad_key(KEY_A)
+		return true
+	return false
+
+func _update_touch_grid(delta: float) -> void:
+	var show_stick := pad_grid_active() and not Game.controls.pad_active and not _replay_playback
+	_touch_stick.visible = show_stick
+	_touch_confirm.visible = show_stick
+	if not show_stick or _touch_stick.axis.is_zero_approx():
+		_touch_dir = -1
+		return
+	var axis: Vector2 = _touch_stick.axis
+	# 将屏幕上的斜向对应到等距棋盘的四条边。
+	var next := (1 if axis.y >= 0 else 0) if axis.x >= 0 else (2 if axis.y >= 0 else 3)
+	_touch_repeat -= delta
+	if next == _touch_dir and _touch_repeat > 0:
+		return
+	_touch_repeat = 0.16 if next == _touch_dir else 0.36
+	_touch_dir = next
+	pad_key([KEY_UP, KEY_RIGHT, KEY_DOWN, KEY_LEFT][next])
+
+func _touch_list_row(row: Node) -> void:
+	if row is Button or row is Label:
+		row.add_theme_font_size_override("font_size", MobileUI.size_for(25, 19))
+		if row is Button:
+			row.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			row.custom_minimum_size.y = 56
+
+func _make_dock_button(parent: Container, text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(66, 36)
 	b.add_theme_font_size_override("font_size", 12)
+	if MobileUI.active:
+		b.text = text.get_slice("[", 0)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.y = 60
+		b.add_theme_font_size_override("font_size", MobileUI.size_for(29, 22))
 	UITheme.style_sw_button(b, "normal", 10, 6)
 	b.pressed.connect(cb)
 	parent.add_child(b)
@@ -14280,6 +14510,8 @@ func _close_menu() -> void:
 func _refresh_auto_buttons() -> void:
 	if _auto_toggle_btn != null:
 		_auto_toggle_btn.text = "自动战斗：开 [O]" if _global_auto else "自动战斗：关 [O]"
+		if MobileUI.active:
+			_auto_toggle_btn.text = "自动战斗：开" if _global_auto else "自动战斗：关"
 		UITheme.style_sw_button(_auto_toggle_btn, "cinnabar" if _global_auto else "normal", 14, 6)
 	if _menu_auto_btn != null:
 		_menu_auto_btn.text = "自动:开[O]" if _global_auto else "自动[O]"
@@ -14318,6 +14550,8 @@ func _refresh_rogue_battle_hud(font: Font = null) -> void:
 		wl.text = "天候·%s" % RogueSystemScript.weather_name(w_id)
 		wl.add_theme_font_override("font", font)
 		wl.add_theme_font_size_override("font_size", 12)
+		if MobileUI.active:
+			wl.add_theme_font_size_override("font_size", 18)
 		wl.add_theme_color_override("font_color", UITheme.SW_IVORY_PURE)
 		wp.add_child(wl)
 		_rogue_hud_row.add_child(wp)
@@ -14333,6 +14567,8 @@ func _refresh_rogue_battle_hud(font: Font = null) -> void:
 		cl.text = RogueSystemScript.card_name(cid)
 		cl.add_theme_font_override("font", font)
 		cl.add_theme_font_size_override("font_size", 12)
+		if MobileUI.active:
+			cl.add_theme_font_size_override("font_size", 18)
 		cl.add_theme_color_override("font_color", tc)
 		chip.add_child(cl)
 		_rogue_hud_row.add_child(chip)
@@ -14568,7 +14804,7 @@ func _open_jianzhao_menu() -> void:
 	if lst.is_empty():
 		return
 	if _jianzhao_menu == null:
-		_jianzhao_menu = PopupMenu.new()
+		_jianzhao_menu = _battle_popup()
 		add_child(_jianzhao_menu)
 		_jianzhao_menu.id_pressed.connect(_on_jianzhao_menu_id)
 	_jianzhao_menu.clear()
@@ -14614,7 +14850,7 @@ func _open_range_menu() -> void:
 	if choices.is_empty():
 		return
 	if _range_menu == null:
-		_range_menu = PopupMenu.new()
+		_range_menu = _battle_popup()
 		add_child(_range_menu)
 		_range_menu.id_pressed.connect(_select_range_move)
 		_range_menu.popup_hide.connect(_cancel_range_move, CONNECT_DEFERRED)
@@ -14659,7 +14895,7 @@ func _maybe_open_kfzs_menu() -> void:
 	if lst_kf.is_empty():
 		return
 	if _kfzs_menu == null:
-		_kfzs_menu = PopupMenu.new()
+		_kfzs_menu = _battle_popup()
 		add_child(_kfzs_menu)
 		_kfzs_menu.id_pressed.connect(_on_kfzs_menu_id)
 		_kfzs_menu.popup_hide.connect(_cancel_kfzs_menu, CONNECT_DEFERRED)

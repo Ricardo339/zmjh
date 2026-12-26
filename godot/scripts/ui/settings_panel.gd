@@ -183,7 +183,12 @@ func _build() -> void:
 	_sfx_slider = _slider_row(col_l, "音效音量", "0 ~ 100", 0, 100, 1, Game.settings.sfx_volume)
 
 	col_l.add_child(_hairline())
-	_build_shortcut_editor(col_l)
+	if MobileUI.active:
+		_fullscreen_check.hide()
+		subtitle.text = "画面与音效 · 修改后自动保存"
+		back.text = "返回"
+	else:
+		_build_shortcut_editor(col_l)
 
 	# 右卡：战斗、跟随
 	var card_r := PanelContainer.new()
@@ -241,6 +246,9 @@ func _build() -> void:
 	_follow_sub_slider = _slider_row(col_r, "跟随人数·场景内", "0 ~ 4", 0, 4, 1, Game.settings.follow_sub)
 	_frame_slider = _slider_row(col_r, "主循环帧延迟(ms)", "10 ~ 100", 10, 100, 1, Game.settings.frame_ms)
 	_battle_delay_slider = _slider_row(col_r, "战斗节拍延迟(ms)", "10 ~ 200", 10, 200, 1, Game.settings.battle_delay_ms)
+	if MobileUI.active:
+		MobileUI.protect_edges(margin)
+		MobileUI.readable(margin, MobileUI.size_for(22, 19), MobileUI.size_for(58, 48))
 
 func _build_shortcut_editor(parent: VBoxContainer) -> void:
 	var header := _section("探索快捷键")

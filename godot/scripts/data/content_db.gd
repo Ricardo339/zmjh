@@ -53,7 +53,8 @@ func load_all() -> void:
 	_maps = _sanitize(_load_table("maps_meta.json", "maps", []))
 	_scripts = _sanitize(_load_table("scripts_index.json", "scripts", []))
 	_triggers = _load_string_list("scripts_index.json", "triggers")
-	_script_entries = _load_script_dir()
+	# 完整脚本和剧情片段只供资料页浏览。安卓开局先加载玩法实际使用的索引与事件。
+	_script_entries = [] if OS.has_feature("android") else _load_script_dir()
 	_stories = _sanitize(_load_table("story_text.json", "entries", []))
 	_scenes = _sanitize(_load_table("scenes.json", "scenes", []))
 	# 场景目录 / 事件槽均按 `block` 显式对齐：scenes.json 的 `block` 即 maps/sub/<block>/ 目录；
@@ -64,7 +65,7 @@ func load_all() -> void:
 	for e in ev_list:
 		_events_by_block[str(e.get("id", ""))] = e.get("events", [])
 	_battlefields = _load_table("battlefields.json", "fields", [])
-	_beats = _load_table("story_beats.json", "beats", [])
+	_beats = [] if OS.has_feature("android") else _load_table("story_beats.json", "beats", [])
 	_replay = _load_object("replay_sample.json")
 	_save_state = _load_object("save_state.json")
 	# 原版 Dream.ini 展开值（sections[0].items: {key,value,comment}）与特效帧数表
@@ -136,6 +137,8 @@ func get_script_entry(id: String) -> Dictionary:
 
 ## 展开后的事件脚本条目（scripts/*.json，含 lines 指令序列）
 func get_script_entries() -> Array:
+	if OS.has_feature("android") and _script_entries.is_empty():
+		_script_entries = _load_script_dir()
 	return _script_entries
 
 ## 故事文本条目（story_text.json，含整段 text）
@@ -201,6 +204,8 @@ func get_battlefield(id: String) -> Dictionary:
 
 ## 剧情片段（story_beats.json.beats，1356 段；rejected/unresolved 不进入可浏览列表）
 func get_beats() -> Array:
+	if OS.has_feature("android") and _beats.is_empty():
+		_beats = _load_table("story_beats.json", "beats", [])
 	return _beats
 
 ## 真实战斗样例（replay_sample.json，解码自游戏战斗前状态）

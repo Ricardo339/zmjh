@@ -119,6 +119,13 @@ func _build() -> void:
 	_clear_card(_bottom_refs)
 	_clear_narration_card()
 	_build_history_overlay()
+	if MobileUI.active:
+		MobileUI.protect_edges(self)
+		for refs: Dictionary in [_top_refs, _bottom_refs, _narration_refs]:
+			MobileUI.readable(refs.panel, MobileUI.size_for(20, 18), MobileUI.size_for(52, 44))
+			refs.history_btn.text = "历史"
+			for key in ["normal_font_size", "bold_font_size"]:
+				refs.text.add_theme_font_size_override(key, MobileUI.size_for(36, 28))
 
 func _create_card(is_top: bool) -> Dictionary:
 	var card := PanelContainer.new()
@@ -425,19 +432,26 @@ func _relayout() -> void:
 	if vp.x <= 0.0 or vp.y <= 0.0:
 		return
 	var card_w: float = minf(CARD_MAX_WIDTH, maxf(480.0, vp.x - CARD_MARGIN_X))
+	var card_h := CARD_HEIGHT
+	if MobileUI.active:
+		card_w = minf(vp.x - CARD_MARGIN_X, MobileUI.size_for(1460, 1280))
+		card_h = MobileUI.size_for(324, 262)
 	if _top_card != null:
 		_top_card.offset_left = TOP_CARD_X
 		_top_card.offset_right = TOP_CARD_X + card_w
 		_top_card.offset_top = TOP_CARD_Y
-		_top_card.offset_bottom = TOP_CARD_Y + CARD_HEIGHT
+		_top_card.offset_bottom = TOP_CARD_Y + card_h
 	if _bottom_card != null:
 		_bottom_card.offset_left = vp.x - card_w - BOTTOM_CARD_MARGIN_X
 		_bottom_card.offset_right = vp.x - BOTTOM_CARD_MARGIN_X
-		_bottom_card.offset_top = vp.y - CARD_HEIGHT - BOTTOM_CARD_MARGIN
+		_bottom_card.offset_top = vp.y - card_h - BOTTOM_CARD_MARGIN
 		_bottom_card.offset_bottom = vp.y - BOTTOM_CARD_MARGIN
 	if _narration_card != null:
 		var narr_w: float = minf(NARRATION_MAX_WIDTH, maxf(480.0, vp.x - NARRATION_MARGIN_X))
 		var narr_h: float = NARRATION_HEIGHT
+		if MobileUI.active:
+			narr_w = card_w
+			narr_h = card_h
 		_narration_card.offset_left = (vp.x - narr_w) * 0.5
 		_narration_card.offset_right = (vp.x + narr_w) * 0.5
 		_narration_card.offset_top = (vp.y - narr_h) * 0.5
@@ -635,6 +649,8 @@ func _update_hint() -> void:
 		_hint.text = "空格 / 点击继续 (%d/%d · 页 %d/%d)" % [_index + 1, _lines.size(), _page_idx + 1, _pages.size()]
 	else:
 		_hint.text = "空格 / 点击继续 (%d/%d)" % [_index + 1, _lines.size()]
+	if MobileUI.active:
+		_hint.text = _hint.text.trim_prefix("空格 / ")
 
 static func _recolor_bbcode_for_ivory(bb: String) -> String:
 	return bb \
@@ -901,6 +917,10 @@ func _build_history_overlay() -> void:
 	_history_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_history_list.add_theme_constant_override("separation", 8)
 	_history_scroll.add_child(_history_list)
+	if MobileUI.active:
+		close_btn.text = "关闭"
+		MobileUI.readable(hdr, MobileUI.size_for(24, 19), 58)
+		MobileUI.touch_scroll(_history_scroll)
 
 func _rebuild_history_list() -> void:
 	if _history_list == null:
@@ -952,6 +972,8 @@ func _rebuild_history_list() -> void:
 		body_rtl.add_theme_color_override("default_color", UITheme.SW_INK)
 		body_rtl.text = String(entry.get("bbcode", ""))
 		row_box.add_child(body_rtl)
+	if MobileUI.active:
+		MobileUI.readable(_history_list, MobileUI.size_for(27, 21))
 
 func _scroll_history_bottom() -> void:
 	if _history_scroll == null:

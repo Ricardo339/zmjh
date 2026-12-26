@@ -672,6 +672,7 @@ func _debug_tabs_enabled() -> bool:
 var _tab_buttons: Dictionary = {}
 var _who_name: Label
 var _who_title: Label
+var _mobile_summaries := PackedStringArray()
 var _who_fp_badge: Label
 var _who_train_badge: Label
 var _mp_seal_char: Label
@@ -907,6 +908,19 @@ func _build_layout() -> void:
 	_style_button(close_btn, false, true)
 	close_btn.pressed.connect(func(): hide())
 	tabs_row.add_child(close_btn)
+	if MobileUI.active:
+		MobileUI.protect_edges(margin)
+		close_btn.text = "返江湖"
+		save_btn.text = "存档"
+		load_btn.text = "读档"
+		who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_who_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_who_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_who_title.resized.connect(_fit_mobile_summary)
+		_who_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_who_name.custom_minimum_size.x = 144
+		spacer.hide()
+		MobileUI.readable(top_row, MobileUI.size_for(26, 19), MobileUI.size_for(72, 54))
 
 	# 队伍角色切换条（读取 Game.event_ctx 队伍1..15）
 	_party_bar_wrap = PanelContainer.new()
@@ -984,6 +998,9 @@ func _refresh() -> void:
 		var btn: Button = _tab_buttons[tab_key]
 		_style_button(btn, tab_key == current_tab, false)
 	_disclaimer.visible = _debug_tabs_enabled() and current_tab == "beats"
+	if MobileUI.active:
+		MobileUI.readable(_main_area, MobileUI.size_for(24, 18), MobileUI.size_for(60, 46))
+		MobileUI.readable(_party_bar_wrap, MobileUI.size_for(25, 19), 56)
 
 func _populate_topbar() -> void:
 	_sync_party_selector()
@@ -1019,6 +1036,26 @@ func _populate_topbar() -> void:
 		_who_train_badge.visible = true
 	else:
 		_who_train_badge.visible = false
+	if MobileUI.active:
+		# 优先完整显示数值。修炼书名在装备栏内可查，顶部不再挤占标签页。
+		_who_train_badge.hide()
+		if fp > 0:
+			_who_fp_badge.text = "可加 %d 点" % fp
+		_mobile_summaries = PackedStringArray([
+			"Lv.%d · 气血 %d/%d · %s %d/%d" % [lv, hp_v, hp_m, mp_tag_str, mp_v, mp_m],
+			"Lv.%d · 气血 %d · %s %d" % [lv, hp_v, mp_tag_str, mp_v],
+			"Lv.%d" % lv,
+		])
+		_fit_mobile_summary()
+
+func _fit_mobile_summary() -> void:
+	var font := _who_title.get_theme_font("font")
+	var px := _who_title.get_theme_font_size("font_size")
+	for summary in _mobile_summaries:
+		if font.get_string_size(summary, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x <= _who_title.size.x - 4:
+			_who_title.text = summary
+			return
+	_who_title.text = ""
 
 func _party_pids() -> Array[int]:
 	var pids: Array[int] = []
@@ -1222,7 +1259,7 @@ func _populate_equip() -> void:
 
 	# ============ 左栏：战备总览 · 实战收益 ============
 	var left_panel := PanelContainer.new()
-	left_panel.custom_minimum_size = Vector2(360, 0)
+	left_panel.custom_minimum_size = Vector2(426 if MobileUI.active and MobileUI.phone else 360, 0)
 	left_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left_panel.add_theme_stylebox_override("panel", _card_style(UITheme.SW_IVORY_PURE, Color(0.769, 0.604, 0.322, 0.50), 1, 14, 12))
 	body.add_child(left_panel)
@@ -1462,7 +1499,7 @@ func _populate_equip() -> void:
 	center_canvas.add_child(stage_pill)
 	var stage_lbl := Label.new()
 	stage_lbl.text = "周天内景经脉 · %s气海流注" % _inner_type_label(h)
-	stage_lbl.add_theme_font_size_override("font_size", 13)
+	stage_lbl.add_theme_font_size_override("font_size", MobileUI.size_for(21, 17) if MobileUI.active else 13)
 	stage_lbl.add_theme_color_override("font_color", UITheme.SW_INK_SOFT)
 	stage_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stage_pill.add_child(stage_lbl)
@@ -1485,8 +1522,9 @@ func _populate_equip() -> void:
 		node_btn.anchor_bottom = float(nd["ay"])
 		node_btn.offset_left = -108
 		node_btn.offset_right = 108
-		node_btn.offset_top = -46
-		node_btn.offset_bottom = 46
+		var half_h := 56 if MobileUI.active and MobileUI.phone else 46
+		node_btn.offset_top = -half_h
+		node_btn.offset_bottom = half_h
 		center_canvas.add_child(node_btn)
 
 	var hint_w := Label.new()
@@ -1497,12 +1535,16 @@ func _populate_equip() -> void:
 	hint_w.offset_bottom = -4
 	hint_w.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_w.add_theme_font_size_override("font_size", 13)
+	if MobileUI.active:
+		hint_w.text = "点按穴位，在右侧更换装备"
+		hint_w.offset_top = -36
+		hint_w.add_theme_font_size_override("font_size", MobileUI.size_for(21, 17))
 	hint_w.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
 	center_canvas.add_child(hint_w)
 
 	# ============ 右栏：部位详情与行囊速换 ============
 	var right_panel := PanelContainer.new()
-	right_panel.custom_minimum_size = Vector2(400, 0)
+	right_panel.custom_minimum_size = Vector2(458 if MobileUI.active and MobileUI.phone else 400, 0)
 	right_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_panel.add_theme_stylebox_override("panel", _card_style(UITheme.SW_IVORY_PURE, Color(0.769, 0.604, 0.322, 0.56), 1, 14, 12))
 	body.add_child(right_panel)
@@ -1880,7 +1922,7 @@ func _make_radial_equip_node(skey: String, title_txt: String, tid: int, util_tag
 	row.add_child(col)
 	var t_lbl := Label.new()
 	t_lbl.text = title_txt
-	t_lbl.add_theme_font_size_override("font_size", 13)
+	t_lbl.add_theme_font_size_override("font_size", MobileUI.size_for(20, 16) if MobileUI.active else 13)
 	t_lbl.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
 	t_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(t_lbl)
@@ -1894,7 +1936,7 @@ func _make_radial_equip_node(skey: String, title_txt: String, tid: int, util_tag
 		nm_lbl.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
 	nm_lbl.clip_text = true
 	nm_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	nm_lbl.add_theme_font_size_override("font_size", 14)
+	nm_lbl.add_theme_font_size_override("font_size", MobileUI.size_for(21, 17) if MobileUI.active else 14)
 	nm_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(nm_lbl)
 
@@ -1913,7 +1955,7 @@ func _make_radial_equip_node(skey: String, title_txt: String, tid: int, util_tag
 		tag_row.add_child(tag_pill)
 		var u_lbl := Label.new()
 		u_lbl.text = util_tag
-		u_lbl.add_theme_font_size_override("font_size", 12)
+		u_lbl.add_theme_font_size_override("font_size", MobileUI.size_for(17, 14) if MobileUI.active else 12)
 		u_lbl.add_theme_color_override("font_color", UITheme.SW_CINNABAR if is_sel else (Color(0.08, 0.42, 0.32) if has_val else UITheme.SW_INK_MUTED))
 		u_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tag_pill.add_child(u_lbl)
@@ -2032,7 +2074,7 @@ func _populate_attr() -> void:
 	body.add_child(left_panel)
 
 	var right_panel := PanelContainer.new()
-	right_panel.custom_minimum_size = Vector2(468, 0)
+	right_panel.custom_minimum_size = Vector2(590 if MobileUI.active and MobileUI.phone else 468, 0)
 	right_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_panel.add_theme_stylebox_override("panel", _card_style())
 	body.add_child(right_panel)
@@ -2063,7 +2105,7 @@ func _populate_attr() -> void:
 	alloc_col.add_child(fp_head)
 
 	var alloc_grid := GridContainer.new()
-	alloc_grid.columns = 3
+	alloc_grid.columns = 1 if MobileUI.active else 3
 	alloc_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	alloc_grid.add_theme_constant_override("h_separation", 12)
 	alloc_col.add_child(alloc_grid)
@@ -2103,6 +2145,8 @@ func _populate_attr() -> void:
 			var is_sub: bool = delta_amt < 0
 			ab.disabled = (pend_v <= 0) if is_sub else (fp_rem <= 0 or (cur_v + pend_v) >= attr_cap)
 			ab.custom_minimum_size = Vector2(44, 32)
+			if MobileUI.active:
+				ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			ab.add_theme_font_size_override("font_size", 14)
 			UITheme.style_sw_button(ab, "normal" if ab.disabled else ("celadon" if is_sub else "ink"), 6, 4)
 			ab.pressed.connect(_on_stage_alloc.bind(kname, delta_amt))
@@ -2315,6 +2359,12 @@ func _make_attr_inspect_btn(parent: Container, key_lbl: String, val_txt: String,
 	arrow.add_theme_color_override("font_color", UITheme.SW_CINNABAR if is_sel else UITheme.SW_INK_MUTED)
 	arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(arrow)
+	if MobileUI.active:
+		vl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		sp.hide()
+		MobileUI.readable(row, MobileUI.size_for(23, 18))
 
 func _add_innate_martial_row(parent: Container, slot_info: Dictionary) -> void:
 	var sid: int = int(slot_info.get("skill_id", 0))
@@ -2449,30 +2499,34 @@ func _build_inline_attr_detail_card(parent: VBoxContainer, pid: int, h: Dictiona
 	src_l.add_theme_color_override("font_color", UITheme.SW_CINNABAR)
 	col.add_child(src_l)
 
-	# 完整机制 / 加成说明正文（独立 ScrollContainer 包裹，防截断溢出）
+	# 手机端与属性栏共用一条滚动轨道，避免两层容器同时抢手势。
 	var body_box := PanelContainer.new()
 	body_box.add_theme_stylebox_override("panel", _subcard_style(
 		UITheme.SW_IVORY, Color(0.769, 0.604, 0.322, 0.30), 16, 14))
 	col.add_child(body_box)
 
-	var body_scroll := ScrollContainer.new()
-	body_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body_scroll.custom_minimum_size = Vector2(0, 240)
-	body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	body_box.add_child(body_scroll)
+	var body_host: Container = body_box
+	if not MobileUI.active:
+		var body_scroll := ScrollContainer.new()
+		body_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		body_scroll.custom_minimum_size = Vector2(0, 240)
+		body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		body_box.add_child(body_scroll)
+		body_host = body_scroll
 
 	var body_pad := MarginContainer.new()
 	body_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body_pad.add_theme_constant_override("margin_right", 8)
 	body_pad.add_theme_constant_override("margin_top", 2)
 	body_pad.add_theme_constant_override("margin_bottom", 4)
-	body_scroll.add_child(body_pad)
+	body_host.add_child(body_pad)
 
 	var rtl := RichTextLabel.new()
 	rtl.bbcode_enabled = true
 	rtl.fit_content = true
 	rtl.scroll_active = false
-	rtl.selection_enabled = true
+	rtl.selection_enabled = false
+	rtl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rtl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rtl.add_theme_color_override("default_color", UITheme.SW_INK)
 	rtl.add_theme_font_size_override("normal_font_size", 18)
@@ -2483,6 +2537,9 @@ func _build_inline_attr_detail_card(parent: VBoxContainer, pid: int, h: Dictiona
 		rtl.add_theme_font_override("normal_font", font)
 		rtl.add_theme_font_override("bold_font", font)
 	rtl.text = _build_inline_attr_bbcode(pid, raw_p, ctx_base, rates, innate_slots, talent_name, title_name, is_title)
+	if MobileUI.active:
+		rtl.add_theme_font_size_override("normal_font_size", MobileUI.size_for(28, 21))
+		rtl.add_theme_font_size_override("bold_font_size", MobileUI.size_for(29, 22))
 	body_pad.add_child(rtl)
 
 func _attr_detail_source_text(pid: int, h: Dictionary, raw_p: Dictionary, ctx_base: Dictionary, is_title: bool) -> String:
@@ -3216,7 +3273,7 @@ func _populate_bag() -> void:
 		root.add_child(empty_l)
 	else:
 		var grid := GridContainer.new()
-		grid.columns = 5
+		grid.columns = 4 if MobileUI.active and MobileUI.phone else 5
 		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_theme_constant_override("h_separation", 12)
 		grid.add_theme_constant_override("v_separation", 12)
@@ -3680,7 +3737,7 @@ func _scroll_box(panel: PanelContainer, separation: int = 12, bottom_pad: int = 
 	var pad := MarginContainer.new()
 	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pad.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	pad.add_theme_constant_override("margin_right", 6)
+	pad.add_theme_constant_override("margin_right", MobileUI.size_for(32, 24) if MobileUI.active else 6)
 	pad.add_theme_constant_override("margin_bottom", bottom_pad)
 	scroll.add_child(pad)
 	var vbox := VBoxContainer.new()
@@ -3888,6 +3945,8 @@ func _bag_slot(parent: GridContainer, item: Dictionary) -> void:
 	var is_sel := tid == _selected_bag_id
 	var box := Button.new()
 	box.custom_minimum_size = Vector2(114, 114)
+	if MobileUI.active:
+		box.custom_minimum_size.y = MobileUI.size_for(140, 124)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_stylebox_override("normal", UITheme.sw_disc_style(is_sel, false, true))
 	box.add_theme_stylebox_override("hover", UITheme.sw_disc_style(is_sel, true, true))
@@ -3942,7 +4001,7 @@ func _bag_slot(parent: GridContainer, item: Dictionary) -> void:
 
 	var cnt := Label.new()
 	cnt.text = cnt_text
-	cnt.add_theme_font_size_override("font_size", 11)
+	cnt.add_theme_font_size_override("font_size", MobileUI.size_for(18, 15) if MobileUI.active else 11)
 	cnt.add_theme_color_override("font_color", UITheme.SW_IVORY_PURE)
 	cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badge.add_child(cnt)
@@ -3952,7 +4011,7 @@ func _bag_slot(parent: GridContainer, item: Dictionary) -> void:
 	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	nm.clip_text = true
 	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	nm.add_theme_font_size_override("font_size", 13)
+	nm.add_theme_font_size_override("font_size", MobileUI.size_for(21, 17) if MobileUI.active else 13)
 	nm.add_theme_color_override("font_color", UITheme.SW_CINNABAR if is_sel else UITheme.SW_INK)
 	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(nm)

@@ -181,10 +181,25 @@ func _build() -> void:
 	_build_left_column(body)
 	_build_center_column(body)
 	_build_right_column(body)
+	if MobileUI.active:
+		MobileUI.protect_edges(margin)
+		back.text = "返回主菜单"
+		subtitle.hide()
+		MobileUI.readable(margin, MobileUI.size_for(27, 20), MobileUI.size_for(68, 52))
+		_talent_rtl.add_theme_font_size_override("normal_font_size", MobileUI.size_for(28, 21))
+		_start_btn.custom_minimum_size.y = MobileUI.size_for(82, 64)
+		_start_btn.add_theme_font_size_override("font_size", MobileUI.size_for(31, 24))
+		_name_edit.virtual_keyboard_enabled = true
+		_iq_spin.get_line_edit().virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+		_portrait_sub_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_talent_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_portrait_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_clone_option.fit_to_longest_item = false
+		_clone_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 func _build_left_column(parent: HBoxContainer) -> void:
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(332, 0)
+	card.custom_minimum_size = Vector2(436 if MobileUI.active and MobileUI.phone else 332, 0)
 	card.add_theme_stylebox_override("panel", UITheme.sw_card_style(
 		Color(UITheme.SW_IVORY_PURE.r, UITheme.SW_IVORY_PURE.g, UITheme.SW_IVORY_PURE.b, 0.96),
 		UITheme.SW_BRASS, 2, 18, 16, 22, 6))
@@ -292,6 +307,8 @@ func _build_center_column(parent: HBoxContainer) -> void:
 	form_tip.add_theme_font_size_override("font_size", 12)
 	form_tip.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
 	head_row.add_child(form_tip)
+	if MobileUI.active and MobileUI.phone:
+		form_tip.hide()
 
 	var div := ColorRect.new()
 	div.custom_minimum_size = Vector2(0, 1)
@@ -416,7 +433,7 @@ func _build_center_column(parent: HBoxContainer) -> void:
 
 func _build_right_column(parent: HBoxContainer) -> void:
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(416, 0)
+	card.custom_minimum_size = Vector2(clampf(get_viewport_rect().size.x * 0.295, 456, 640) if MobileUI.active and MobileUI.phone else 416, 0)
 	card.add_theme_stylebox_override("panel", UITheme.sw_card_style(
 		Color(UITheme.SW_IVORY_PURE.r, UITheme.SW_IVORY_PURE.g, UITheme.SW_IVORY_PURE.b, 0.96),
 		UITheme.SW_BRASS, 2, 20, 16, 22, 6))

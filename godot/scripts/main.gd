@@ -1,6 +1,8 @@
 ## 全局单例（autoload 名 Game）：设置、角色状态、BGM、场景切换与淡入淡出。
 extends Node
 
+var controls := preload("res://scripts/ui/controller_input.gd").new()
+
 const XiangxiangStart := preload("res://scripts/data/xiangxiang_start.gd")
 const BattleRules := preload("res://scripts/battle/battle_rules.gd")
 const FangyuanSystemScript := preload("res://scripts/data/fangyuan_system.gd")
@@ -584,6 +586,9 @@ static func _option_index(options: Array, label: String, fallback: int) -> int:
 	return idx if idx >= 0 else fallback
 
 func _ready() -> void:
+	MobileUI.configure()
+	controls.name = "ControllerInput"
+	add_child(controls)
 	settings = SettingsSystem.new()
 	settings.load()
 	settings.apply()
@@ -591,6 +596,10 @@ func _ready() -> void:
 	CheatSystemScript.ensure_loaded()
 	if CheatSystemScript.is_unlocked():
 		call_deferred("sync_cheat_float_button")
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and MobileUI.active and is_inside_tree():
+		MobileUI.back(get_viewport())
 
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey):

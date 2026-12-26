@@ -393,6 +393,14 @@ func _build() -> void:
 		AudioManager.play_sfx("Atk00")
 		start_boss_rush())
 	foot.add_child(_start_btn)
+	if MobileUI.active:
+		MobileUI.protect_edges(margin)
+		close_btn.text = "返回"
+		left_card.custom_minimum_size.x = 480
+		_hero_preview_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		MobileUI.readable(col, MobileUI.size_for(19, 17), 52)
+		_start_btn.custom_minimum_size.y = 66
+		_start_btn.add_theme_font_size_override("font_size", MobileUI.size_for(25, 22))
 
 func refresh() -> void:
 	if _source_list == null:
@@ -433,6 +441,9 @@ func _add_source_option(slot: int, title_txt: String, sub_txt: String) -> void:
 		_selected_slot = slot
 		_refresh_styles())
 	_source_list.add_child(btn)
+	if MobileUI.active:
+		btn.add_theme_font_size_override("font_size", MobileUI.size_for(20, 18))
+		btn.custom_minimum_size.y = 78
 	_source_btns[slot] = btn
 
 func _refresh_styles() -> void:

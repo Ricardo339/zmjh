@@ -37,6 +37,17 @@ var _path: Array = []              # 点击寻路待走格队列（BFS 结果）
 var _pending_enter_scene := ""     # 主地图点击建筑寻路到达门前后自动进入的场景 id
 var _pending_enter_cell := Vector2i(-1, -1)
 var _mouse_down := false           # 左键按住拖动连续改目标
+var _drag_point := Vector2.ZERO
+var _pending_face := Vector2i(-1, -1)
+var _pending_click: Dictionary = {} # 场景、事件槽和事件号的快照，抵达时重新核对。
+var _hand_cursor := false
+var _mouse_pos := Vector2(-1, -1)
+var _stick: Control
+var _touch_actions: HBoxContainer
+var _stick_sector := -1
+var _alternate_step := false
+var _pad_was_active := false
+var _tap_action: Button
 var _hint_keys: HBoxContainer
 var _hint_optional_keys: HBoxContainer
 var _hint_groups: VBoxContainer
@@ -111,6 +122,10 @@ const DIRS := [
 ]
 
 func _ready() -> void:
+	# 根 Control 位于世界画布，随相机移动。不能让它截走覆盖范围内的地图点击。
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mouse_pos = get_viewport().get_mouse_position()
+	get_window().mouse_exited.connect(_on_mouse_left_window)
 	map_view = $MapView
 	_arrive_cell = map_view.player_cell
 	_capture_held_move_actions()
@@ -334,6 +349,7 @@ func _build_event_ui_host() -> void:
 	layer.add_child(_event_ui_host)
 
 func _exit_tree() -> void:
+	_set_hand_cursor(false)
 	if _gameplay != null:
 		_gameplay.set("map_director", null)
 	if Game != null and Game.event_gameplay == _gameplay:
@@ -380,7 +396,7 @@ func _run_opening_event(eid: int) -> void:
 	_sync_hud_visibility()
 	var res: Dictionary = await _gameplay.run_event(eid)
 	if not String(res.get("terminal", "")).is_empty():
-		_path.clear()
+		_cancel_route()
 		_mouse_down = false
 		return
 	if not bool(res.get("ok", false)):
@@ -388,7 +404,7 @@ func _run_opening_event(eid: int) -> void:
 		_sync_hud_visibility()
 		_flash_hint(String(res.get("message", "")))
 		return
-	_path.clear()
+	_cancel_route()
 	_mouse_down = false
 	_refresh_hud()
 	_sync_hud_visibility()
@@ -479,6 +495,9 @@ func _event_last_move_was_pan(res: Dictionary) -> bool:
 func _trigger_slot(event: Dictionary, trigger: int) -> void:
 	if _gameplay == null:
 		return
+	_cancel_route()
+	_mouse_down = false
+	_set_hand_cursor(false)
 	_cutscene_pan_delta = Vector2i.ZERO
 	_gameplay.sync_scene(Game.current_submap_id, map_view.player_cell.x, map_view.player_cell.y, map_view.player_dir)
 	_sync_hud_visibility()
@@ -486,7 +505,7 @@ func _trigger_slot(event: Dictionary, trigger: int) -> void:
 	var pre_y: int = int(Game.event_ctx.base.get("人Y1", map_view.player_cell.y)) if Game.event_ctx != null else map_view.player_cell.y
 	var res: Dictionary = await _gameplay.run_slot(event, trigger)
 	if not String(res.get("terminal", "")).is_empty():
-		_path.clear()
+		_cancel_route()
 		_mouse_down = false
 		return
 	if not bool(res.get("ok", false)):
@@ -494,7 +513,7 @@ func _trigger_slot(event: Dictionary, trigger: int) -> void:
 		_sync_hud_visibility()
 		_flash_hint(String(res.get("message", "")))
 		return
-	_path.clear()
+	_cancel_route()
 	_mouse_down = false
 	_refresh_hud()
 	_sync_hud_visibility()
@@ -641,7 +660,10 @@ func _find_building_entrance(cell: Vector2i) -> Dictionary:
 					locked_fallback = {"kind": "locked", "scene_id": "", "name": lname, "cell": Vector2i(px, py)}
 	return locked_fallback if not locked_fallback.is_empty() else {"kind": "none"}
 
-func _clear_pending_enter() -> void:
+func _cancel_route() -> void:
+	_path.clear()
+	_pending_click = {}
+	_pending_face = Vector2i(-1, -1)
 	_pending_enter_scene = ""
 	_pending_enter_cell = Vector2i(-1, -1)
 
@@ -677,8 +699,7 @@ func _return_home() -> void:
 	_on_pick_scene("70", Vector2i(8, 28))
 
 func _on_pick_scene(scene_id: String, land := Vector2i(-1, -1)) -> void:
-	_clear_pending_enter()
-	_path.clear()
+	_cancel_route()
 	_mouse_down = false
 	Game.current_submap_id = scene_id
 	Game.pending_main_pos = Vector2i(-1, -1)
@@ -856,8 +877,7 @@ func _toggle_transport() -> void:
 		return
 	if Game.is_scene_transitioning() or _is_dialogue_open() or _is_modal_open() or _has_text_input_focus():
 		return
-	_clear_pending_enter()
-	_path.clear()
+	_cancel_route()
 	_mouse_down = false
 	transport_panel.show()
 	_sync_hud_visibility()
@@ -948,6 +968,14 @@ func _hud_int(attrs: Dictionary, key: String, default: int) -> int:
 	return int(v)
 
 func _process(delta: float) -> void:
+	if _stick != null and _stick.visible == Game.controls.pad_active:
+		_stick.visible = not Game.controls.pad_active
+		_touch_actions.visible = _stick.visible
+	if _pad_was_active != Game.controls.pad_active:
+		_pad_was_active = Game.controls.pad_active
+		_refresh_key_hints()
+	if _stick_sector >= 0 and _walk_axis().is_zero_approx():
+		_stick_sector = -1
 	if _hint_remaining > 0.0:
 		_hint_remaining = maxf(0.0, _hint_remaining - delta)
 		if _hint_remaining == 0.0 and _hint_label != null:
@@ -972,12 +1000,17 @@ func _process(delta: float) -> void:
 		else:
 			camera.global_position = map_view.player_world + _cutscene_cam_offset
 	if _marker_layer:
+		var last_step := _step_active and (not _pending_click.is_empty() or _pending_face.x >= 0)
+		_marker_layer.destination = _step_target if last_step else Vector2i(-1, -1)
+		if not _path.is_empty():
+			_marker_layer.destination = _path.back()
 		_marker_layer.queue_redraw()
 	if Game.event_ctx != null and not dlg_busy:
 		_sync_ctx_player()
 	if Game.event_ctx != null and Game.event_ctx.slots_version != _slots_version:
 		_refresh_event_slots()
 		_sync_followers_roster(false)
+	_update_map_cursor()
 	_hud_clock_acc += delta
 	if _hud_clock_acc >= 1.0:
 		_hud_clock_acc = 0.0
@@ -987,6 +1020,8 @@ func _process(delta: float) -> void:
 func _update_walk(delta: float) -> void:
 	if map_view == null:
 		return
+	if not _pending_click.is_empty() and (not pad_exploring() or _has_manual_direction()):
+		_cancel_route()
 	if _is_dialogue_open():
 		if not _step_active and not _cutscene_walk_active:
 			map_view.player_moving = false
@@ -1020,13 +1055,20 @@ func _update_walk(delta: float) -> void:
 			if not _is_submap() and _path.is_empty() and _pending_enter_scene != "":
 				var sid := _pending_enter_scene
 				var door := _pending_enter_cell
-				_clear_pending_enter()
+				_cancel_route()
 				if absi(_step_target.x - door.x) + absi(_step_target.y - door.y) <= 1 and _entrance_scene_at(door.x, door.y) >= 0:
 					_face_toward_cell(_step_target, door)
 					map_view.player_moving = false
 					_moving = true
 					_go_submap(sid)
 					return
+			if _path.is_empty() and not _pending_click.is_empty():
+				map_view.player_moving = false
+				_finish_click()
+				return
+			if _path.is_empty() and _pending_face.x >= 0:
+				_face_toward_cell(_step_target, _pending_face)
+				_pending_face = Vector2i(-1, -1)
 			_update_facing_hint()
 			# 余量直接带入紧接着的下一步，保证连续行走零停顿
 			if _try_begin_next_step(overflow):
@@ -1057,30 +1099,92 @@ func _movement_input_blocked() -> bool:
 			_held_move_actions.erase(action_v)
 	return not _held_move_actions.is_empty() or Game.is_scene_transitioning()
 
+func pad_exploring() -> bool:
+	return not _is_modal_open() and not _is_dialogue_open() and not _has_text_input_focus() and not Game.is_scene_transitioning()
+
+func pad_panel() -> Node:
+	if _is_team_select_open():
+		return _team_select_panel
+	for panel in [_settings_panel, save_load_panel, _system_panel, transport_panel, event_panel, status_panel]:
+		if is_instance_valid(panel) and panel.is_visible_in_tree():
+			if panel == _system_panel and _sys_confirm_box.visible:
+				return _sys_confirm_box
+			if panel == status_panel and is_instance_valid(status_panel._talent_popup) and status_panel._talent_popup.visible:
+				return status_panel._talent_popup
+			return panel
+	return null
+
+func pad_button(btn: int) -> void:
+	match btn:
+		JOY_BUTTON_A: _check_active_event()
+		JOY_BUTTON_B:
+			_cancel_route()
+		JOY_BUTTON_X: _toggle_status()
+		JOY_BUTTON_Y: _open_status_tab("bag")
+		JOY_BUTTON_START: _toggle_system()
+		JOY_BUTTON_LEFT_SHOULDER: _toggle_minimap()
+		JOY_BUTTON_RIGHT_SHOULDER: _toggle_transport()
+		JOY_BUTTON_BACK: _open_save()
+
+func _walk_axis() -> Vector2:
+	if _stick != null and _stick.is_visible_in_tree() and not _stick.axis.is_zero_approx():
+		return _stick.axis
+	return Game.controls.move_axis
+
+func _has_manual_direction() -> bool:
+	if not _walk_axis().is_zero_approx() or Game.controls.has_grid_step():
+		return true
+	for d in DIRS:
+		if Input.is_action_pressed(d.action):
+			return true
+	return false
+
+## 地图每一步实际沿菱形边走。横向、纵向推杆交替走相邻两条边，斜推沿单条边走。
+func _steer(axis: Vector2, initial_t: float) -> bool:
+	var sector := posmod(roundi(axis.angle() / (PI / 4.0)), 8)
+	if sector != _stick_sector:
+		_alternate_step = false
+		_stick_sector = sector
+	_cancel_route()
+	var ring := [0, 1, 3, 2]
+	var idx: int = ring[(sector >> 1) if sector % 2 == 0 else ((sector + 1) >> 1) % 4]
+	if sector % 2 == 0:
+		var other: int = ring[((sector >> 1) + 1) % 4]
+		var step_a: int = other if _alternate_step else idx
+		var step_b: int = idx if _alternate_step else other
+		var candidate: Vector2i = map_view.player_cell + DIRS[step_a].delta
+		if not map_view.can_walk(candidate.x, candidate.y) and (_is_submap() or _entrance_scene_at(candidate.x, candidate.y) < 0):
+			var alternative: Vector2i = map_view.player_cell + DIRS[step_b].delta
+			if map_view.can_walk(alternative.x, alternative.y):
+				step_a = step_b
+		idx = step_a
+		_alternate_step = not _alternate_step
+	return _try_step(idx, DIRS[idx].delta, initial_t)
+
 func _try_begin_next_step(initial_t: float) -> bool:
 	if _moving or _is_dialogue_open() or _is_modal_open() or _has_text_input_focus():
 		return false
 	if _movement_input_blocked():
 		return false
-	if not _path.is_empty():
-		return _step_path(initial_t)
+	var axis := _walk_axis()
+	if not axis.is_zero_approx():
+		return _steer(axis, initial_t)
 	var tap_only: bool = Game != null and Game.settings != null and int(Game.settings.walk_kind) == 1
+	# 十字键与键盘共用四向走格和碰壁转身，只有摇杆走屏幕方向的 _steer。
+	var grid_step: Vector2i = Game.controls.take_grid_step(tap_only)
 	for dir_idx in DIRS.size():
 		var d: Dictionary = DIRS[dir_idx]
 		var move_hit: bool = Input.is_action_just_pressed(d.action) if tap_only else Input.is_action_pressed(d.action)
-		if move_hit:
-			_clear_pending_enter()
+		if grid_step == d.delta or (grid_step == Vector2i.ZERO and move_hit):
+			_cancel_route()
 			return _try_step(dir_idx, d.delta, initial_t)
+	if not _path.is_empty():
+		return _step_path(initial_t)
 	return false
 
 ## 取该格上的主动事件槽（没有返回空字典）。
 func _event_at(cell: Vector2i) -> Dictionary:
-	for e in map_view.events:
-		if MapView._event_kind(e) != "active":
-			continue
-		if int(e.get("x", -1)) == cell.x and int(e.get("y", -1)) == cell.y:
-			return e
-	return {}
+	return map_view.active_event_at(cell)
 
 ## 该格是否存在任意触发事件（event1 / event2 / event3 > 0）。
 func _any_trigger_at(cell: Vector2i) -> bool:
@@ -1155,8 +1259,7 @@ func _try_step(dir_idx: int, delta: Vector2i, initial_t: float = 0.0) -> bool:
 	if not _is_submap():
 		var entrance_id := _entrance_scene_at(target.x, target.y)
 		if entrance_id >= 0:
-			_path.clear()
-			_clear_pending_enter()
+			_cancel_route()
 			_mouse_down = false
 			map_view.player_moving = false
 			_moving = true
@@ -1201,94 +1304,193 @@ func _step_path(initial_t: float = 0.0) -> bool:
 			idx = i
 			break
 	if idx < 0:
-		_path.clear()
-		_clear_pending_enter()
+		_cancel_route()
 		return false
-	return _try_step(idx, delta, initial_t)
+	if _try_step(idx, delta, initial_t):
+		return true
+	_cancel_route()
+	return false
 
-func _request_path_at(view_pos: Vector2) -> void:
-	if _is_modal_open() or _is_dialogue_open():
+func _set_hand_cursor(enabled: bool) -> void:
+	if _hand_cursor == enabled:
 		return
-	var vp := get_viewport().get_visible_rect().size
-	var world := camera.global_position + (view_pos - vp / 2.0)
-	var cell := map_view.world_to_cell(world)
-	_clear_pending_enter()
-	if not _is_submap():
+	_hand_cursor = enabled
+	Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if enabled else Input.CURSOR_ARROW)
+
+func _on_mouse_left_window() -> void:
+	_mouse_pos = Vector2(-1, -1)
+	_set_hand_cursor(false)
+
+## 相机移动时，鼠标即使静止，下面的对象也可能改变。界面控件沿用自己的光标。
+func _update_map_cursor() -> void:
+	var vp := get_viewport()
+	if MobileUI.active or Game.controls.pad_active or not _is_submap() or not pad_exploring() or vp.gui_get_hovered_control() != null:
+		_set_hand_cursor(false)
+		return
+	var world := map_view.get_global_transform_with_canvas().affine_inverse() * _mouse_pos
+	_set_hand_cursor(vp.get_visible_rect().has_point(_mouse_pos) and not map_view.active_sprite_at(world).is_empty())
+
+func _approach_event(cur: Vector2i, ev: Dictionary) -> void:
+	var target := Vector2i(ev.x, ev.y)
+	var stands := _walkable_neighbors(target)
+	if target != cur and not stands.has(cur):
+		_path = _route_to_any(cur, stands)
+		if _path.is_empty() and int(ev.get("current_pic", 0)) > 0:
+			# 掌柜可能被柜台围住，只接受原有确认键也能触发的隔柜位置。
+			stands.clear()
+			for i in DIRS.size():
+				var p: Vector2i = target - DIRS[i].delta * 2
+				if map_view.can_walk(p.x, p.y) and _facing_active_event(p, i) == ev:
+					stands.append(p)
+			_path = _route_to_any(cur, stands)
+		if _path.is_empty() and not stands.has(cur):
+			_flash_hint("无法走到互动位置")
+			return
+	_pending_click = {"scene": Game.current_submap_id, "cell": target, "slot": ev.slot, "event1": ev.event1}
+	if _path.is_empty() and not _step_active:
+		_finish_click()
+
+func _finish_click() -> void:
+	var intent := _pending_click
+	_cancel_route()
+	if not pad_exploring() or Game.current_submap_id != intent.scene:
+		return
+	if Game.event_ctx != null and Game.event_ctx.slots_version != _slots_version:
+		_refresh_event_slots()
+	var target: Vector2i = intent.cell
+	var cell := map_view.player_cell
+	var ev := _event_at(target)
+	if ev.is_empty() or ev.slot != intent.slot or ev.event1 != intent.event1:
+		return
+	_face_toward_cell(cell, target)
+	if cell == target or _facing_active_event(cell, map_view.player_dir) == ev:
+		_trigger_slot(ev, 1)
+
+func _request_path_at(view_pos: Vector2, activate: bool = true) -> void:
+	if _is_modal_open() or _is_dialogue_open() or Game.is_scene_transitioning() or (_moving and not _step_active):
+		return
+	var world := map_view.get_global_transform_with_canvas().affine_inverse() * view_pos
+	var cell := map_view.ground_cell(world)
+	var sub := _is_submap()
+	# 补间中的当前步必定先走完。后续队列从落脚点开始。
+	var cur := _step_target if _step_active else map_view.player_cell
+	_cancel_route()
+	if sub and activate:
+		var picked := map_view.active_sprite_at(world)
+		if not picked.is_empty():
+			_approach_event(cur, picked)
+			return
+	elif not sub and _marker_layer != null:
+		var door_hit: Vector2i = _marker_layer.sign_at(view_pos)
+		if door_hit.x >= 0:
+			cell = door_hit
+	if not map_view.data.in_bounds(cell.x, cell.y):
+		_flash_hint("已到地图边缘")
+		return
+	if not sub:
 		var info := _find_building_entrance(cell)
 		var kind := String(info.get("kind", "none"))
 		if kind == "locked":
-			_path.clear()
 			_flash_hint("「%s」暂未开放（需先在寻梦阁拜师或推进剧情解锁）" % String(info.get("name", "")))
 			return
-		elif kind == "open":
+		if kind == "open":
 			var sid := String(info.get("scene_id", ""))
 			var door: Vector2i = info.get("cell", cell)
-			var cur := map_view.player_cell
 			if absi(cur.x - door.x) + absi(cur.y - door.y) <= 1:
-				_path.clear()
-				_face_toward_cell(cur, door)
-				_moving = true
-				_go_submap(sid)
+				if _step_active:
+					_pending_enter_scene = sid
+					_pending_enter_cell = door
+				else:
+					_face_toward_cell(cur, door)
+					_moving = true
+					_go_submap(sid)
 				return
-			# 选入口格四邻里最近的可达格，走到门前后自动进入子地图
-			var best_path: Array = []
-			for d in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
-				var stand: Vector2i = door + d
-				if not map_view.can_walk(stand.x, stand.y):
-					continue
-				var p := _compute_path(cur, stand)
-				if not p.is_empty() and (best_path.is_empty() or p.size() < best_path.size()):
-					best_path = p
-			if not best_path.is_empty():
-				_path = best_path
-				_pending_enter_scene = sid
-				_pending_enter_cell = door
-				_flash_hint("前往「%s」…" % String(info.get("name", sid)))
+			_path = _route_to_any(cur, _walkable_neighbors(door))
+			if _path.is_empty():
+				_flash_hint("无法到达「%s」门前" % String(info.get("name", sid)))
 				return
-			_flash_hint("无法到达「%s」门前" % String(info.get("name", sid)))
+			_pending_enter_scene = sid
+			_pending_enter_cell = door
+			_flash_hint("前往「%s」…" % String(info.get("name", sid)))
 			return
-	var path := _compute_path(map_view.player_cell, cell)
-	if path.is_empty():
-		if cell != map_view.player_cell and not map_view.can_walk(cell.x, cell.y):
-			_flash_hint("该处不可通行")
+	if cur == cell:
 		return
-	_path = path
+	var on_event := sub and not _event_at(cell).is_empty()
+	if on_event or not map_view.can_walk(cell.x, cell.y):
+		var neighbors := _walkable_neighbors(cell)
+		if neighbors.has(cur):
+			if _step_active:
+				_pending_face = cell
+			else:
+				_face_toward_cell(cur, cell)
+				if on_event and activate and MobileUI.active and int(_event_at(cell).get("current_pic", 0)) <= 0:
+					_check_active_event()
+				else:
+					_update_facing_hint()
+			return
+		_path = _route_to_any(cur, neighbors)
+		if not _path.is_empty():
+			_pending_face = cell
+			if not on_event:
+				_flash_hint("该处有阻挡，前往相邻位置")
+			return
+	else:
+		_path = _compute_path(cur, cell)
+	if _path.is_empty():
+		_flash_hint("无法到达该位置")
 
-## 四向 BFS；不可达返回空数组
+func _walkable_neighbors(cell: Vector2i) -> Array:
+	var result: Array = []
+	for d in DIRS:
+		var p: Vector2i = cell + d.delta
+		if map_view.can_walk(p.x, p.y):
+			result.append(p)
+	return result
+
 func _compute_path(from: Vector2i, to: Vector2i) -> Array:
+	return _route_to_any(from, [to])
+
+## 一次四向 BFS 即可选出最短的可达门前路径。队头使用游标，避免反复移动整列。
+func _route_to_any(from: Vector2i, targets: Array) -> Array:
 	var mb := _move_bounds()
-	if to.x < mb.x or to.y < mb.x or to.x > mb.y or to.y > mb.y:
+	var goals := {}
+	for t: Vector2i in targets:
+		if t.x >= mb.x and t.y >= mb.x and t.x <= mb.y and t.y <= mb.y and map_view.can_walk(t.x, t.y):
+			goals[t] = true
+	if goals.is_empty() or goals.has(from):
 		return []
-	if from == to:
-		return []
-	var dirs := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1)]
-	var prev: Dictionary = {}
-	var visited: Dictionary = {from: true}
-	var queue: Array = [from]
-	while not queue.is_empty():
-		var cur: Vector2i = queue.pop_front()
-		if cur == to:
-			break
-		for d in dirs:
-			var n: Vector2i = cur + d
-			if n.x < mb.x or n.y < mb.x or n.x > mb.y or n.y > mb.y:
-				continue
-			if visited.has(n):
+	var prev := {from: from}
+	var queue: Array[Vector2i] = [from]
+	var head := 0
+	while head < queue.size():
+		var cur := queue[head]
+		head += 1
+		for d in DIRS:
+			var n: Vector2i = cur + d.delta
+			if n.x < mb.x or n.y < mb.x or n.x > mb.y or n.y > mb.y or prev.has(n):
 				continue
 			if not map_view.can_walk(n.x, n.y):
 				continue
-			visited[n] = true
 			prev[n] = cur
+			if goals.has(n):
+				var rev: Array = []
+				while n != from:
+					rev.append(n)
+					n = prev[n]
+				rev.reverse()
+				return rev
 			queue.append(n)
-	if not visited.has(to):
-		return []
-	var rev: Array = []
-	var c: Vector2i = to
-	while c != from:
-		rev.append(c)
-		c = prev[c]
-	rev.reverse()
-	return rev
+	return []
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouse:
+		_mouse_pos = event.position
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		_mouse_down = false
+	if event is InputEventScreenTouch and event.pressed and _stick != null and _stick.is_visible_in_tree() and _stick._finger >= 0:
+		if _tap_action.get_global_rect().has_point(event.position):
+			get_viewport().set_input_as_handled()
+			_check_active_event()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _is_dialogue_open():
@@ -1349,11 +1551,17 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if _stick != null and _stick.is_visible_in_tree() and (_stick._finger >= 0 or _stick._has_point(event.position - _stick.global_position)):
+			return
 		_mouse_down = event.pressed
 		if event.pressed:
+			_drag_point = event.position
 			_request_path_at(event.position)
-	elif event is InputEventMouseMotion and _mouse_down:
-		_request_path_at(event.position)
+	elif event is InputEventMouseMotion and _mouse_down and not MobileUI.active:
+		_mouse_down = (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
+		if _mouse_down and _drag_point.distance_to(event.position) >= 10.0:
+			_drag_point = event.position
+			_request_path_at(event.position, false)
 
 func _handle_modal_cancel() -> void:
 	if int(Engine.get_process_frames()) == _settings_closed_frame:
@@ -1379,7 +1587,7 @@ func _handle_modal_cancel() -> void:
 		status_panel.hide()
 
 func _toggle_status() -> void:
-	_path.clear()
+	_cancel_route()
 	_mouse_down = false
 	if status_panel.visible:
 		status_panel.hide()
@@ -1387,7 +1595,7 @@ func _toggle_status() -> void:
 		status_panel.show()
 
 func _open_status_tab(tab: String) -> void:
-	_path.clear()
+	_cancel_route()
 	_mouse_down = false
 	if not status_panel.visible:
 		status_panel.show()
@@ -1753,9 +1961,69 @@ func _build_hud() -> void:
 	_hint_label.add_theme_font_size_override("font_size", 14)
 	_hint_label.add_theme_color_override("font_color", UITheme.SW_INK_SOFT)
 	hint_bar.add_child(_hint_label)
+	if MobileUI.active:
+		MobileUI.protect_edges(hud)
+		MobileUI.readable(top_actions, MobileUI.size_for(26, 21), MobileUI.size_for(72, 56))
+		top_actions.offset_bottom = top_actions.offset_top + MobileUI.size_for(72, 56)
+		_minimap.offset_top = top_actions.offset_bottom + 12
+		party.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		party.offset_left = 20
+		party.offset_top = 18
+		party.offset_right = 420
+		party.offset_bottom = 122
+		_overview_row2.hide()
+		_rogue_hud.offset_top = 165
+		_rogue_hud.offset_bottom = 207
+		_loc_name.add_theme_font_size_override("font_size", MobileUI.size_for(26, 21))
+		MobileUI.readable(party, MobileUI.size_for(23, 18))
+		_hint_label.add_theme_font_size_override("font_size", MobileUI.size_for(26, 20))
+		_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		hint_bar.offset_left = -272
+		hint_bar.offset_right = 272
+		var actions := HBoxContainer.new()
+		_touch_actions = actions
+		_stick = preload("res://scripts/ui/touch_stick.gd").new()
+		hud.add_child(_stick)
+		actions.name = "TouchActions"
+		actions.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+		actions.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		actions.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		actions.offset_right = -48
+		actions.offset_bottom = -52
+		actions.add_theme_constant_override("separation", 18)
+		hud.add_child(actions)
+		var home := _hud_btn("回阁", _return_home)
+		home.custom_minimum_size = Vector2(118, 78) if MobileUI.phone else Vector2(108, 70)
+		home.size_flags_vertical = Control.SIZE_SHRINK_END
+		home.modulate.a = 0.78
+		actions.add_child(home)
+		var interact := _hud_btn("互动", _check_active_event, "cinnabar")
+		_tap_action = interact
+		interact.custom_minimum_size = Vector2(154, 114) if MobileUI.phone else Vector2(138, 94)
+		interact.modulate.a = 0.88
+		actions.add_child(interact)
+		MobileUI.readable(actions, MobileUI.size_for(32, 26))
 
 func _refresh_key_hints() -> void:
 	if _hint_keys == null:
+		return
+	if Game.controls.pad_active:
+		for child in _hint_keys.get_children():
+			_hint_keys.remove_child(child)
+			child.queue_free()
+		var pad_hint := Label.new()
+		pad_hint.text = "A 互动   X 星盘   Y 行囊   Start 系统"
+		pad_hint.add_theme_font_size_override("font_size", 24 if MobileUI.active else 17)
+		_hint_keys.add_child(pad_hint)
+		_hint_optional_keys.hide()
+		return
+	if MobileUI.active:
+		if _hint_keys.get_child_count() == 0:
+			var tip := Label.new()
+			tip.add_theme_font_size_override("font_size", MobileUI.size_for(24, 19))
+			_hint_keys.add_child(tip)
+			_hint_optional_keys.hide()
+		_hint_keys.get_child(0).text = "摇杆移动 · 点地面寻路"
 		return
 	_rebuild_key_hint_row(_hint_keys, SettingsPanelScript.exploration_keys())
 	_rebuild_key_hint_row(_hint_optional_keys, SettingsPanelScript.optional_keys())
@@ -1982,6 +2250,8 @@ func _refresh_overview_labels() -> void:
 	var mode := String(Game.new_game_config.get("mode", "普通"))
 	_overview_row1.text = "正邪 %d  ·  银两 %d  ·  江湖 %s" % [morality, gold, Game.format_play_time()]
 	_overview_row2.text = "%s · %d周目 · 天书 %d · %s/%s" % [diff, week, tianshu, hkind, mode]
+	if MobileUI.active:
+		_overview_row1.text = "银两 %d · 天书 %d · %s" % [gold, tianshu, diff]
 
 func _style_hud_bar(bar: ProgressBar, fill_col: Color) -> void:
 	var bg := StyleBoxFlat.new()
@@ -2008,7 +2278,7 @@ func _hud_btn(label: String, cb: Callable, kind: String = "normal") -> Button:
 func _flash_hint(text: String) -> void:
 	if _hint_label:
 		_hint_groups.hide()
-		_hint_label.text = text
+		_hint_label.text = text.replace("空格 / Enter  互动", "点互动交谈").replace("空格 / Enter  ", "点互动 ").replace("鼠标点击", "点选") if MobileUI.active else text
 		_hint_label.show()
 		_hint_remaining = 2.5
 
@@ -2248,9 +2518,7 @@ func cutscene_init_scene(sid: int, x: int, y: int, dir: int, show_name: int, ski
 	_cutscene_cam_active = false
 	_cutscene_cam_offset = Vector2.ZERO
 	_cutscene_pan_delta = Vector2i.ZERO
-	_path.clear()
-	_pending_enter_scene = ""
-	_pending_enter_cell = Vector2i(-1, -1)
+	_cancel_route()
 	_mouse_down = false
 	_step_active = false
 	_moving = false
@@ -2677,7 +2945,24 @@ func _build_system_panel() -> void:
 	crow.add_child(btn_ok)
 	crow.add_child(btn_cancel)
 
-	col.add_child(_sys_menu_btn("继续江湖 (Esc)", _close_system, "ink"))
+	var resume_button := _sys_menu_btn("继续江湖 (Esc)", _close_system, "ink")
+	col.add_child(resume_button)
+	if MobileUI.active:
+		resume_button.text = "继续江湖"
+		card.custom_minimum_size.x = 720
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 18)
+		grid.add_theme_constant_override("v_separation", 12)
+		col.add_child(grid)
+		col.move_child(grid, _sys_confirm_box.get_index())
+		for item in col.get_children():
+			if item is Button and item != resume_button:
+				item.reparent(grid, false)
+				item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		MobileUI.readable(card, MobileUI.size_for(25, 22), MobileUI.size_for(70, 60))
+		btn_ok.custom_minimum_size.x = 200
+		btn_cancel.custom_minimum_size.x = 200
 
 	_settings_panel = SettingsPanelScript.new()
 	_settings_panel.name = "ExploreSettingsPanel"
@@ -2706,7 +2991,7 @@ func _open_system() -> void:
 		event_panel.hide()
 	if save_load_panel != null and save_load_panel.visible:
 		save_load_panel.hide()
-	_path.clear()
+	_cancel_route()
 	_mouse_down = false
 	_hide_system_confirm()
 	_system_panel.show()
@@ -3008,8 +3293,7 @@ func cheat_teleport_cell(cell: Vector2i) -> void:
 	var tx: int = clampi(cell.x, 0, max_idx)
 	var ty: int = clampi(cell.y, 0, max_idx)
 	var dst := Vector2i(tx, ty)
-	_path.clear()
-	_clear_pending_enter()
+	_cancel_route()
 	_step_active = false
 	_moving = false
 	map_view.place_player(dst, map_view.cell_anchor(tx, ty))
