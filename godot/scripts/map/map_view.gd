@@ -387,26 +387,77 @@ func _draw() -> void:
 	s_min = maxi(0, s_min)
 	s_max = mini(data.size * 2 - 2, s_max)
 
-	# Pass 1：直接按 (x+y, x) 顺序绘制全部地面与表面层（恒在建筑/人物之下，且避免大量临时字典分配）
+	# Pass 1：直接按 (x+y, x) 顺序绘制全部地面与表面层（解析裁剪 x 区间 + 直读 PackedInt32Array，避免 480×480 视口外空转）
 	# Pass 2：仅收集建筑（锚点单次）、主角、子图 NPC 参与深度排序
 	var items: Array = []
+	var sz: int = data.size
+	var earth_arr: PackedInt32Array = data.earth
+	var surf_arr: PackedInt32Array = data.surface
+	var bld_arr: PackedInt32Array = data.building
+	var has_surf: bool = surf_arr.size() >= sz * sz
+	var has_bld: bool = bld_arr.size() >= sz * sz
+	var half_w_s: float = half_w * S
+	var half_h_s: float = half_h * S
+	var cell_h_s: float = data.cell_h * S
+	var origin_x: float = float(sz) * half_w_s
+	var min_px: float = world_rect.position.x - margin_w
+	var max_px: float = world_rect.end.x + margin_w
+	var d_min: float = (min_px - origin_x) / half_w_s
+	var d_max: float = (max_px - origin_x) / half_w_s
+	var items_int: Dictionary = atlas.items_int
+	var atlas_textures: Array = atlas.textures
+	var scale_f: float = S / atlas.tile_scale
+	var is_sub: bool = data.is_submap
+	var anim_f: int = _last_frame
 	for s in range(s_min, s_max + 1):
-		var x_lo := maxi(0, s - (data.size - 1))
-		var x_hi := mini(data.size - 1, s)
+		var x_lo := maxi(maxi(0, s - (sz - 1)), int(floor((float(s) + d_min) * 0.5)) - 1)
+		var x_hi := mini(mini(sz - 1, s), int(ceil((float(s) + d_max) * 0.5)) + 1)
+		if x_lo > x_hi:
+			continue
+		var py := float(s) * half_h_s + cell_h_s
 		for x in range(x_lo, x_hi + 1):
 			var y := s - x
-			var px := (x - y) * half_w * S + data.size * half_w * S
-			if px < world_rect.position.x - margin_w or px > world_rect.end.x + margin_w:
+			var px := float(x - y) * half_w_s + origin_x
+			if px < min_px or px > max_px:
 				continue
-			var eid := data.earth_id(x, y)
+			var cell_idx := y * sz + x
+			var eid := earth_arr[cell_idx]
 			if eid != 0:
-				_draw_tile(eid, x, y, false)
-			var sid := data.surface_id(x, y)
-			if sid != 0:
-				_draw_tile(sid, x, y, false, true)
-			var bid := data.building_id(x, y)
-			if bid != 0:
-				items.append({"s": data.building_depth_s(x, y), "cx": float(x), "layer": 2, "x": x, "y": y, "id": bid})
+				var e_frames: Variant = items_int.get(eid)
+				if e_frames != null:
+					var ef_arr: Array = e_frames as Array
+					var ef_cnt: int = ef_arr.size()
+					if ef_cnt > 0:
+						var ef: Dictionary = ef_arr[0] if ef_cnt == 1 else ef_arr[anim_f % ef_cnt]
+						var etex: Texture2D = atlas_textures[int(ef["atlas"])]
+						if etex != null:
+							var ea: Vector2 = ef["anchor"]
+							var er: Rect2 = ef["rect"]
+							var edest := Rect2(px - ea.x * scale_f, py - ea.y * scale_f, er.size.x * scale_f, er.size.y * scale_f)
+							draw_texture_rect_region(etex, edest, er.grow(-0.03125) if is_sub else er)
+			if has_surf:
+				var sid := surf_arr[cell_idx]
+				if sid != 0:
+					var s_frames: Variant = items_int.get(sid)
+					if s_frames != null:
+						var sf_arr: Array = s_frames as Array
+						var sf_cnt: int = sf_arr.size()
+						if sf_cnt > 0:
+							var sf: Dictionary = sf_arr[0] if sf_cnt == 1 else sf_arr[anim_f % sf_cnt]
+							var stex: Texture2D = atlas_textures[int(sf["atlas"])]
+							if stex != null:
+								var sa: Vector2 = sf["anchor"]
+								var sr: Rect2 = sf["rect"]
+								var sdest := Rect2(px - sa.x * scale_f, py - sa.y * scale_f, sr.size.x * scale_f, sr.size.y * scale_f)
+								var sreg := sr.grow(-0.03125) if is_sub else sr
+								draw_texture_rect_region(stex, sdest, sreg)
+								if is_sub:
+									var ev: Dictionary = _active_cells.get(Vector2i(x, y), {})
+									_record_sprite(stex, sdest, sreg, ev if int(ev.get("current_pic", 0)) <= 0 else {})
+			if has_bld:
+				var bid := bld_arr[cell_idx]
+				if bid > 0:
+					items.append({"s": data.building_depth_s(x, y), "cx": float(x), "layer": 2, "x": x, "y": y, "id": bid})
 
 	# 主角与其所在格同批排序。
 	# 排序键必须取 player_world（补间中的实际位置）而不是 player_cell（逻辑格）：

@@ -1044,6 +1044,15 @@ var _result_title := ""
 var _closed := false
 
 ## 真实 64×64 战场图层（支持 maps/war/0..33.bin + wmap 与 maps/sub/<id> + smap）
+class WarGroundLayer extends Node2D:
+	var earth_draws: Array = []   # [[Texture2D, dest: Rect2, src: Rect2], ...]
+	var backdrop_rect := Rect2(-3200.0, -2400.0, 11000.0, 7200.0)
+
+	func _draw() -> void:
+		draw_rect(backdrop_rect, Color(0.05, 0.07, 0.09, 1.0))
+		for entry in earth_draws:
+			draw_texture_rect_region(entry[0] as Texture2D, entry[1] as Rect2, entry[2] as Rect2, Color.WHITE, false)
+
 var _war_id := 0
 var _battle_war_id: int = -1
 # 246 单人。敌方临时立场只在本次自动行动存在，单独记录以跨越移动和动画回调。
@@ -1060,6 +1069,10 @@ var _war_height_b := PackedInt32Array()
 var _war_height_d := PackedInt32Array()
 var _war_blocked := PackedByteArray()
 var _war_atlas: AssetLoader.AtlasData = null
+var _war_ground_layer: WarGroundLayer = null
+var _war_static_props: Array = []      # 预排好序的静态建筑/装饰绘制列表
+var _rage_pulse_acc: float = 0.0
+var _last_inspected_sig: String = ""
 var _water_ids: Dictionary = {}
 
 ## ATB / 行动 / 64×64 战棋交互
@@ -1097,6 +1110,7 @@ var _turn_tick_scale := 0.0            # 当前轮次的自适应集气推进倍
 var _turn_ticks: int = 0                # 累计原版时序推进计数（供 BattleSpecialRules 特殊战判定）
 var _turn_tick_accum: float = 0.0
 var _special_start_msgs: Array[String] = []
+var _battle_start_rules_applied: bool = false
 var _prep_open := false                # 战前选人准备阶段开关（暂停时序推进，允许实时勾选出战队员）
 var _preformation := Preformation.new()
 var _formation_offer_open := false
@@ -1165,6 +1179,7 @@ func _ensure_atb_vis(u: Dictionary) -> Dictionary:
 	return rec
 
 func _snap_all_atb_visuals() -> void:
+	_atb_vis.clear()
 	for u in units:
 		if not (u is Dictionary):
 			continue
@@ -1300,9 +1315,11 @@ func _update_atb_visuals(delta: float) -> void:
 		var rec := _ensure_atb_vis(ud)
 		var disp := _display_unit(ud)
 		var auth_atb := clampf(float(disp.get("atb", 0.0)), ATB_MIN, ATB_MAX)
-		if is_headless or not bool(disp.get("alive", false)):
+		if is_headless or _prep_open or not bool(disp.get("alive", false)):
 			rec["vis_atb"] = auth_atb
 			rec["last_seen_atb"] = auth_atb
+			rec["from_atb"] = auth_atb
+			rec["to_atb"] = auth_atb
 			rec["kind"] = ""
 			rec["dur"] = 0.0
 			rec["trail_dur"] = 0.0
@@ -1341,9 +1358,9 @@ func _update_atb_visuals(delta: float) -> void:
 				var ease_p := (1.0 - pow(1.0 - p, 2.2)) if kind == "shaqi" else (1.0 - pow(1.0 - p, 2.0))
 				rec["vis_atb"] = lerpf(float(rec.get("from_atb", auth_atb)), float(rec.get("to_atb", auth_atb)), ease_p)
 			else:
-				rec["vis_atb"] = float(rec.get("to_atb", auth_atb))
 				var settle_t := float(rec.get("settle_t", 0.0))
 				if bool(rec.get("stage2_pending", false)):
+					rec["vis_atb"] = float(rec.get("to_atb", auth_atb))
 					if t >= dur + settle_t:
 						var s2_from := float(rec.get("to_atb", ATB_MIN))
 						var s2_to := float(rec.get("stage2_to", auth_atb))
@@ -1352,6 +1369,8 @@ func _update_atb_visuals(delta: float) -> void:
 						_start_atb_slide(ud, s2_from, s2_to, "boost", roundi(absf(s2_to - s2_from)), false)
 						rec["label"] = s2_lbl
 				else:
+					# 滑行与停顿结束后时序已恢复推进，头像平滑跟随真实集气，避免停在旧落点再瞬移。
+					rec["vis_atb"] = auth_atb if t >= dur + settle_t else float(rec.get("to_atb", auth_atb))
 					var trail_dur := float(rec.get("trail_dur", 0.0))
 					if trail_dur > 0.0:
 						var tr_t := float(rec.get("trail_t", 0.0)) + delta
@@ -1564,6 +1583,7 @@ var _talent_vitals := Vector4i.ZERO
 var _prep_panel: PanelContainer
 var _prep_roster_box: VBoxContainer
 var _prep_count_label: Label
+var _prep_start_btn: Button
 var _hover_unit: Dictionary = {}
 ## 本场背包副本（来源 save_state.inventory，即原版 JY.Base 物品N/物品数量N 口径）；
 ## 只在本地扣减，不回写 ContentDB 状态。
@@ -1619,22 +1639,6 @@ func _ready() -> void:
 		_war_submap_id = ""
 		_load_war_layer()
 		_deploy()
-	# Round 83：战 332 且 WarArg1==0 时为 564 预置回溯（HUISUTIME=100 + 快照；src: 158582-158616）
-	var wararg83: int = 0
-	if Game != null and Game.event_ctx != null and Game.event_ctx.cc_vars is Dictionary:
-		wararg83 = int(Game.event_ctx.cc_vars.get("WarArg1", 0))
-	if _battle_war_id == 332 and wararg83 == 0:
-		for u_v in units:
-			if u_v is Dictionary and _match_id(int(u_v.get("person_id", -1)), 564):
-				var uz: Dictionary = u_v
-				uz["huisutime"] = 100
-				uz["huisusnap"] = {
-					"hp": int(uz.get("hp", 0)), "mp": int(uz.get("mp", 0)),
-					"stamina": int(uz.get("stamina", 0)),
-					"hurt_deg": int(uz.get("hurt_deg", 0)), "poison_deg": int(uz.get("poison_deg", 0)),
-					"ice_deg": int(uz.get("ice_deg", 0)), "burn_deg": int(uz.get("burn_deg", 0)),
-					"seal_deg": 0, "bleed_deg": 0,
-				}
 	# Round 83：WAR.ZDDH = 当前战斗号，同步到单位/上下文（原版大量战号特例判定依赖它）
 	for u_v in units:
 		if u_v is Dictionary:
@@ -1644,12 +1648,16 @@ func _ready() -> void:
 	_turn_tick_accum = 0.0
 	_replay_init_seed()
 	_opening_rolls.clear()
-	Rules.set_opening_atb(units, _event_base(), _battle_war_id, _opening_rolls)
-	_snap_all_atb_visuals()
-	_special_start_msgs = SpecialRules.apply_battle_start(_battle_war_id, units, Game.event_ctx if Game != null else null)
+	_battle_start_rules_applied = false
+	if _prep_open and not _replay_playback:
+		_rebuild_allies_from_prep()
+	else:
+		Rules.set_opening_atb(units, _event_base(), _battle_war_id, _opening_rolls)
+		_apply_battle_start_rules_once()
 	for u_v in units:
 		if u_v is Dictionary:
 			_recalc_unit_speed(u_v as Dictionary)
+	_snap_all_atb_visuals()
 	_init_unit_facings()
 	_cam_target = _units_center_world()
 	cam.global_position = _cam_target
@@ -1657,9 +1665,9 @@ func _ready() -> void:
 	if _prep_open:
 		_refresh_prep_panel()
 		if _status_label != null:
-			_status_label.text = "战前准备：勾选出战人员后点击「开始战斗」（或按 Enter / Space 开战），悬停地图可查看敌方状态"
+			_status_label.text = "战前选人：全员默认待命，请点选出战队员后再点「开始战斗」（或按 Enter / Space 开战）"
 			if MobileUI.active:
-				_status_label.text = "勾选出战人员后，点「开始战斗」"
+				_status_label.text = "请点选出战队员后，再点「开始战斗」"
 	elif not _offer_preformation() and not _offer_pre_huanhua() and not _special_start_msgs.is_empty() and _status_label != null:
 		_status_label.text = "；".join(_special_start_msgs)
 	var fixed_bgm: String = SpecialRules.fixed_bgm_for(_battle_war_id)
@@ -1772,6 +1780,7 @@ func _load_war_layer() -> void:
 					_war_blocked[i] = 1 if _war_build[i] > 0 else 0
 			_apply_s_overrides()
 			_war_atlas = AssetLoader.load_atlas("smap")
+			_rebuild_war_draw_cache()
 			return
 
 	# 标准战场地图 maps/war/<0..33>.bin（原始值 = 2 * wmap_id，earth 4096 int16 + building 4096 int16）
@@ -1794,6 +1803,64 @@ func _load_war_layer() -> void:
 	for i in total:
 		_war_blocked[i] = 1 if (_war_build[i] > 0 or _war_earth[i] <= 0) else 0
 	_war_atlas = AssetLoader.load_atlas("wmap")
+	_rebuild_war_draw_cache()
+
+## 预烘焙静态战场地面与预排序静态建筑/表面列表：
+## 地面交给独立静态 Node2D 一次性提交到引擎渲染列表，建筑/表面预排好序按视口 O(1) 裁剪，
+## 彻底消除每帧 2000 格 GDScript 双层循环与临时字典排序（安卓端帧率提升的核心路径）。
+func _rebuild_war_draw_cache() -> void:
+	_war_static_props.clear()
+	if _war_ground_layer == null:
+		_war_ground_layer = WarGroundLayer.new()
+		_war_ground_layer.name = "WarGroundLayer"
+		_war_ground_layer.z_index = -1
+		add_child(_war_ground_layer)
+	var earths: Array = []
+	if _war_atlas != null and not _war_atlas.textures.is_empty() and not _war_earth.is_empty():
+		var ts: float = _war_atlas.tile_scale
+		var inv_ts_bs: float = BS / ts
+		var surf_size: int = _war_surface.size()
+		var bld_size: int = _war_build.size()
+		for s in range(0, WAR_SIZE * 2 - 1):
+			var x_lo := maxi(0, s - (WAR_SIZE - 1))
+			var x_hi := mini(WAR_SIZE - 1, s)
+			for x in range(x_lo, x_hi + 1):
+				var y := s - x
+				var c := Vector2i(x, y)
+				var p := cell_world(c)
+				var idx := y * WAR_SIZE + x
+				var eid := _war_earth[idx]
+				if eid > 0:
+					var eframes := _wmap_frames(eid)
+					if not eframes.is_empty():
+						var ef: Dictionary = eframes[0]
+						var etex: Texture2D = _war_atlas.textures[int(ef.get("atlas", 0))]
+						if etex != null:
+							var erect: Rect2 = ef.rect
+							var edest := Rect2(p - Vector2(ef.anchor) * inv_ts_bs, erect.size * inv_ts_bs)
+							earths.append([etex, edest, erect])
+				if idx < bld_size and _war_build[idx] > 0:
+					var bframes := _wmap_frames(_war_build[idx])
+					if not bframes.is_empty():
+						var bf: Dictionary = bframes[0]
+						var btex: Texture2D = _war_atlas.textures[int(bf.get("atlas", 0))]
+						if btex != null:
+							var bpos := p - Vector2(0.0, _cell_height_b(c) * BS)
+							var brect: Rect2 = bf.rect
+							var bdest := Rect2(bpos - Vector2(bf.anchor) * inv_ts_bs, brect.size * inv_ts_bs)
+							_war_static_props.append([float(s), float(x), 0, btex, bdest, brect, p.x, p.y])
+				if idx < surf_size and _war_surface[idx] > 0:
+					var sframes := _wmap_frames(_war_surface[idx])
+					if not sframes.is_empty():
+						var sf: Dictionary = sframes[0]
+						var stex: Texture2D = _war_atlas.textures[int(sf.get("atlas", 0))]
+						if stex != null:
+							var spos := p - Vector2(0.0, _cell_height_d(c) * BS)
+							var srect: Rect2 = sf.rect
+							var sdest := Rect2(spos - Vector2(sf.anchor) * inv_ts_bs, srect.size * inv_ts_bs)
+							_war_static_props.append([float(s), float(x), 2, stex, sdest, srect, p.x, p.y])
+	_war_ground_layer.earth_draws = earths
+	_war_ground_layer.queue_redraw()
 
 func _apply_s_overrides() -> void:
 	var raw_ov: Variant = _request.get("s_overrides", null)
@@ -1859,6 +1926,7 @@ func _melee_arena(closed: bool) -> void:
 			if corner or (closed and not edge_x and not edge_y):
 				var floor_id := 1174 if closed and corner else 1216
 				_war_earth[idx] = floor_id if _war_div2 else floor_id >> 1
+	_rebuild_war_draw_cache()
 	queue_redraw()
 
 func _melee_begin_ai(actor: Dictionary) -> void:
@@ -2680,14 +2748,20 @@ func _process(delta: float) -> void:
 					_victory_banner.visible = false
 				if _result_panel != null:
 					_result_panel.visible = true
+	var any_unit_anim := false
+	var any_raging := false
 	for u in units:
+		if bool(u.get("alive", false)) and int(u.get("rage", 0)) >= Rules.RAGE_MAX:
+			any_raging = true
 		var at := float(u.get("act_anim_t", -1.0))
 		if at >= 0.0:
+			any_unit_anim = true
 			at += anim_delta
 			var anim_duration := float(u.get("act_timing", {}).get("duration", UNIT_ACT_ANIM_DUR))
 			u["act_anim_t"] = at if at < anim_duration else -1.0
 		var wat: float = float(u.get("windup_aura_t", -1.0))
 		if wat >= 0.0:
+			any_unit_anim = true
 			var wdur: float = maxf(0.05, float(u.get("windup_aura_dur", WINDUP_DUR)))
 			wat += anim_delta
 			if wat < wdur:
@@ -2697,22 +2771,31 @@ func _process(delta: float) -> void:
 				u.erase("windup_aura_style")
 		var rft: float = float(u.get("rage_flash_t", -1.0))
 		if rft >= 0.0:
+			any_unit_anim = true
 			rft += anim_delta
 			u["rage_flash_t"] = rft if rft < 0.20 else -1.0
 		var ht := float(u.get("hit_flash_t", -1.0))
 		if ht >= 0.0:
+			any_unit_anim = true
 			ht += anim_delta
 			u["hit_flash_t"] = ht if ht < HIT_FLASH_DUR else -1.0
 		var irt: float = float(u.get("impact_ring_t", -1.0))
 		if irt >= 0.0:
+			any_unit_anim = true
 			irt += anim_delta
 			u["impact_ring_t"] = irt if irt < IMPACT_RING_DUR else -1.0
 		var dt := float(u.get("death_t", -1.0))
 		if dt >= 0.0 and dt < DEATH_ANIM_DUR:
+			any_unit_anim = true
 			u["death_t"] = minf(DEATH_ANIM_DUR, dt + anim_delta)
+	var cam_moved := false
 	if cam != null:
+		var old_cam := cam.global_position
 		cam.global_position = cam.global_position.lerp(_cam_target, clampf(anim_delta * 8.0, 0.0, 1.0))
+		if cam.global_position.distance_squared_to(old_cam) > 0.02:
+			cam_moved = true
 		if _shake_t > 0.0:
+			cam_moved = true
 			_shake_t = maxf(0.0, _shake_t - anim_delta)
 			var s_prog: float = _shake_t / maxf(0.01, _shake_dur)
 			var cur_amp: float = _shake_amp * s_prog
@@ -2724,14 +2807,42 @@ func _process(delta: float) -> void:
 		var posing_actor: Dictionary = _solo_pose.actor
 		if float(posing_actor.get("act_anim_t", -1.0)) < 0.0:
 			_solo_pose.clear()
+	var had_fx := not _fx.is_empty() or not _popups.is_empty() or not _delayed_fx_queue.is_empty()
 	_update_cast_titles(anim_delta)
 	_update_followup_caption(anim_delta)
 	_update_delayed_fx(anim_delta)
 	_update_fx(anim_delta)
 	_update_popups(anim_delta)
 	_update_atb_visuals(anim_delta)
-	_refresh_atb_bar()
-	queue_redraw()
+	var atb_anim_active := false
+	for rec in _atb_vis:
+		if float(rec.get("dur", 0.0)) > 0.0 or float(rec.get("trail_dur", 0.0)) > 0.0 or bool(rec.get("stage2_pending", false)):
+			atb_anim_active = true
+			break
+	var atb_running := (not _over and not _prep_open and not _formation_offer_open and not _formation_active
+		and not _pre_huanhua_open and _move_anim.is_empty() and _action_lock_t <= 0.0 and _actor.is_empty())
+	var scene_dirty := (any_unit_anim or cam_moved or had_fx or not _fx.is_empty() or not _popups.is_empty()
+		or not _move_anim.is_empty() or _special_dim_dur > 0.0 or not _combo_link_fx.is_empty()
+		or _solo_charge.is_active() or _replay_playback)
+	var insp_u := _inspected_unit()
+	var insp_sig := "%s|%d|%d|%d|%d|%d|%s" % [
+		String(insp_u.get("name", "")), int(insp_u.get("hp", -1)), int(insp_u.get("mp", -1)),
+		int(round(float(insp_u.get("atb", 0.0)))), int(insp_u.get("rage", 0)),
+		int(insp_u.get("stamina", 0)), _mode]
+	var insp_changed := insp_sig != _last_inspected_sig
+	if insp_changed:
+		_last_inspected_sig = insp_sig
+	var bar_dirty := atb_running or atb_anim_active or insp_changed or scene_dirty
+	if any_raging and not scene_dirty:
+		_rage_pulse_acc += delta
+		if _rage_pulse_acc >= 0.05:
+			_rage_pulse_acc = 0.0
+			scene_dirty = true
+			bar_dirty = true
+	if bar_dirty:
+		_refresh_atb_bar()
+	if scene_dirty:
+		queue_redraw()
 
 ## 自适应时序推进：在每轮间隔开始时计算全员到顶的最短原版刻数，
 ## 将本轮推进时间压到 0.24~0.75 秒内；所有角色严格共用同一倍率，相对快慢比例 100% 忠实原版。
@@ -2790,12 +2901,13 @@ func _tick_atb(delta: float) -> void:
 		for u in units:
 			if u.alive:
 				u.atb = clampf(float(u.atb), ATB_MIN, ATB_MAX + 1.0)
-				# 正常时序推进期间同步视觉基线，避免自然集气误触发瞬时推进拖痕
-				var vrec := _find_atb_vis(u)
-				if not vrec.is_empty() and String(vrec.get("kind", "")) == "":
-					var cv := clampf(float(u.atb), ATB_MIN, ATB_MAX)
+				# 自然时序推进始终同步视觉基线（含暴怒 3×/3.5× 加速），绝不误触发瞬时「集气+N」滑行与阻塞
+				var vrec := _ensure_atb_vis(u)
+				var cv := clampf(float(u.atb), ATB_MIN, ATB_MAX)
+				vrec["last_seen_atb"] = cv
+				var vk := String(vrec.get("kind", ""))
+				if vk == "" or (not bool(vrec.get("stage2_pending", false)) and float(vrec.get("t", 0.0)) >= float(vrec.get("dur", 0.0)) + float(vrec.get("settle_t", 0.0))):
 					vrec["vis_atb"] = cv
-					vrec["last_seen_atb"] = cv
 		if _over or not _ready_unit().is_empty():
 			_turn_tick_accum = fmod(_turn_tick_accum, 1.0)
 			break
@@ -4076,6 +4188,26 @@ func _replay_consume_prep() -> void:
 		for i in roster.size():
 			if roster[i] is Dictionary:
 				(roster[i] as Dictionary)["selected"] = (i in selected_idx)
+		_rebuild_allies_from_prep()
+	else:
+		var roster_fb: Array = _prep_data.get("roster", [])
+		var any_sel := false
+		for rec_fb in roster_fb:
+			if rec_fb is Dictionary and bool((rec_fb as Dictionary).get("selected", false)):
+				any_sel = true
+				break
+		if not any_sel and not roster_fb.is_empty():
+			var max_fb: int = maxi(1, int(_prep_data.get("max_allies", 6)))
+			var picked := 0
+			for rec_fb in roster_fb:
+				if picked >= max_fb:
+					break
+				if rec_fb is Dictionary and bool((rec_fb as Dictionary).get("default_selected", false)):
+					(rec_fb as Dictionary)["selected"] = true
+					picked += 1
+			if picked == 0 and roster_fb[0] is Dictionary:
+				(roster_fb[0] as Dictionary)["selected"] = true
+			_rebuild_allies_from_prep()
 	_refresh_replay_bar()
 	_confirm_prep()
 
@@ -9950,7 +10082,9 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 	if not guard_text.is_empty():
 		report_parts.append(guard_text)
 	if pre_dodged:
-		report_parts.append(pre_dodge_reason if not pre_dodge_reason.is_empty() else "闪避")
+		var dodge_lbl: String = pre_dodge_reason if not pre_dodge_reason.is_empty() else "闪避"
+		if not report_parts.has(dodge_lbl):
+			report_parts.append(dodge_lbl)
 	if friendly:
 		report_parts.append("内讧" if int(ctx.nzqk) > 0 else "误伤")
 	if target_burst_now:
@@ -12578,46 +12712,23 @@ func _cell_height_d(c: Vector2i) -> float:
 
 func _draw() -> void:
 	_readout_actor_bounds.clear()
-	_draw_backdrop()
+	if _war_ground_layer == null:
+		_draw_backdrop()
 	var vp := get_viewport().get_visible_rect()
 	var cam_pos := cam.global_position if cam else Vector2.ZERO
 	var world_rect := Rect2(cam_pos - vp.size / 2.0, vp.size)
 
-	# Pass 1：按 (x+y, x) 等距顺序绘制视口内地面层（不做 0.5x 缩放错配，不画空洞菱形）
+	# 静态地面已由 WarGroundLayer (z_index=-1) 一次性烘焙提交；
+	# 本函数只绘制格子高亮、合并裁剪后的预排序建筑/装饰与参战单位、以及动态特效。
 	var half_w := CELL_W / 2.0
 	var half_h := CELL_H / 2.0
 	var margin_w := half_w * BS * 12.0
 	var margin_h_top := half_h * BS * 12.0
 	var margin_h_bottom := half_h * BS * 24.0
-	var s_min := maxi(0, int(floor((world_rect.position.y - margin_h_top - CELL_H * BS) / (half_h * BS))))
-	var s_max := mini(WAR_SIZE * 2 - 2, int(ceil((world_rect.end.y + margin_h_bottom - CELL_H * BS) / (half_h * BS))))
-
-	var render_list: Array = []
-	if not _war_earth.is_empty():
-		for s in range(s_min, s_max + 1):
-			var x_lo := maxi(0, s - (WAR_SIZE - 1))
-			var x_hi := mini(WAR_SIZE - 1, s)
-			for x in range(x_lo, x_hi + 1):
-				var y := s - x
-				var c := Vector2i(x, y)
-				var p := cell_world(c)
-				if p.x < world_rect.position.x - margin_w or p.x > world_rect.end.x + margin_w:
-					continue
-				var idx := y * WAR_SIZE + x
-				var eid := _war_earth[idx]
-				if eid > 0:
-					var eframes := _wmap_frames(eid)
-					if not eframes.is_empty():
-						_draw_wmap_frame(eframes[0], p, Color.WHITE)
-				var bid := _war_build[idx]
-				if bid > 0:
-					var bframes := _wmap_frames(bid)
-					if not bframes.is_empty():
-						render_list.append({"s": s, "x": x, "layer": 0, "frame": bframes[0], "pos": p - Vector2(0.0, _cell_height_b(c) * BS)})
-				if idx < _war_surface.size() and _war_surface[idx] > 0:
-					var sframes := _wmap_frames(_war_surface[idx])
-					if not sframes.is_empty():
-						render_list.append({"s": s, "x": x, "layer": 2, "frame": sframes[0], "pos": p - Vector2(0.0, _cell_height_d(c) * BS)})
+	var cull_min_x := world_rect.position.x - margin_w
+	var cull_max_x := world_rect.end.x + margin_w
+	var cull_min_y := world_rect.position.y - margin_h_top
+	var cull_max_y := world_rect.end.y + margin_h_bottom
 
 	# 战棋格高亮（行动者金框、可移动青框、锁定目标红框）
 	_draw_grid_highlights()
@@ -12629,8 +12740,8 @@ func _draw() -> void:
 		if dim_a > 0.005:
 			draw_rect(world_rect, Color(_special_dim_col.r, _special_dim_col.g, _special_dim_col.b, dim_a))
 
-	# Pass 2：战场建筑、参战人物与装饰层同批按 (x+y, x, layer) 排序绘制，正确处理前后遮挡与视觉高度
-	# 被击倒的角色在 death_t / pending_death 期间保持绘制；平移中的角色按实时 render_pos 算排序深度
+	# Pass 2：仅对少量参战人物排序，再与预排序的静态建筑/装饰线性归并绘制（零临时字典分配）
+	var unit_items: Array = []
 	for u in units:
 		var pending_death: bool = bool(u.get("pending_death", false))
 		var dying: bool = float(u.get("death_t", -1.0)) >= 0.0 and float(u.get("death_t", -1.0)) < DEATH_ANIM_DUR
@@ -12643,22 +12754,52 @@ func _draw() -> void:
 			s_val = (rp.y - CELL_H) / half_h
 			var d_val := (rp.x - WAR_SIZE * half_w) / half_w
 			x_val = (s_val + d_val) * 0.5
-		render_list.append({"s": s_val, "x": x_val, "layer": 1, "unit": u})
-	render_list.sort_custom(func(a, b):
-		var sa: float = float(a.s)
-		var sb: float = float(b.s)
+		unit_items.append([s_val, x_val, u])
+	unit_items.sort_custom(func(a: Array, b: Array) -> bool:
+		var sa: float = float(a[0])
+		var sb: float = float(b[0])
 		if not is_equal_approx(sa, sb):
 			return sa < sb
-		var xa: float = float(a.x)
-		var xb: float = float(b.x)
-		if not is_equal_approx(xa, xb):
-			return xa < xb
-		return int(a.layer) < int(b.layer))
-	for it in render_list:
-		if it.has("unit"):
-			_draw_unit(it.unit)
+		return float(a[1]) < float(b[1]))
+
+	var pi := 0
+	var ui := 0
+	var p_cnt := _war_static_props.size()
+	var u_cnt := unit_items.size()
+	while pi < p_cnt or ui < u_cnt:
+		if pi < p_cnt:
+			var sp: Array = _war_static_props[pi]
+			var sp_x: float = float(sp[6])
+			var sp_y: float = float(sp[7])
+			if sp_x < cull_min_x or sp_x > cull_max_x or sp_y < cull_min_y or sp_y > cull_max_y:
+				pi += 1
+				continue
+			if ui < u_cnt:
+				var u_it: Array = unit_items[ui]
+				var ps: float = float(sp[0])
+				var us: float = float(u_it[0])
+				var take_prop: bool
+				if not is_equal_approx(ps, us):
+					take_prop = ps < us
+				else:
+					var px_f: float = float(sp[1])
+					var ux_f: float = float(u_it[1])
+					if not is_equal_approx(px_f, ux_f):
+						take_prop = px_f < ux_f
+					else:
+						take_prop = int(sp[2]) < 1
+				if take_prop:
+					draw_texture_rect_region(sp[3] as Texture2D, sp[4] as Rect2, sp[5] as Rect2, Color.WHITE, false)
+					pi += 1
+				else:
+					_draw_unit(u_it[2] as Dictionary)
+					ui += 1
+			else:
+				draw_texture_rect_region(sp[3] as Texture2D, sp[4] as Rect2, sp[5] as Rect2, Color.WHITE, false)
+				pi += 1
 		else:
-			_draw_wmap_frame(it.frame, it.pos, Color.WHITE)
+			_draw_unit((unit_items[ui] as Array)[2] as Dictionary)
+			ui += 1
 
 	_draw_fx()
 
@@ -13972,21 +14113,29 @@ func _build_ui() -> void:
 	_prep_roster_box.add_theme_constant_override("separation", 6)
 	prep_scroll.add_child(_prep_roster_box)
 	var prep_btns := HBoxContainer.new()
-	prep_btns.add_theme_constant_override("separation", 10)
+	prep_btns.add_theme_constant_override("separation", 8)
 	prep_vbox.add_child(prep_btns)
 	var start_btn := Button.new()
 	start_btn.text = "开始战斗 (Enter)"
 	start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	start_btn.custom_minimum_size = Vector2(0, 40)
 	start_btn.add_theme_font_size_override("font_size", 16)
-	UITheme.style_sw_button(start_btn, "ink", 16, 8)
+	UITheme.style_sw_button(start_btn, "ink", 14, 8)
 	start_btn.pressed.connect(_confirm_prep)
 	prep_btns.add_child(start_btn)
+	_prep_start_btn = start_btn
+	var all_btn := Button.new()
+	all_btn.text = "全选"
+	all_btn.custom_minimum_size = Vector2(66, 40)
+	all_btn.add_theme_font_size_override("font_size", 14)
+	UITheme.style_sw_button(all_btn, "celadon", 10, 8)
+	all_btn.pressed.connect(_select_all_prep)
+	prep_btns.add_child(all_btn)
 	var reset_btn := Button.new()
-	reset_btn.text = "默认配置"
-	reset_btn.custom_minimum_size = Vector2(100, 40)
+	reset_btn.text = "清空"
+	reset_btn.custom_minimum_size = Vector2(66, 40)
 	reset_btn.add_theme_font_size_override("font_size", 14)
-	UITheme.style_sw_button(reset_btn, "normal", 12, 8)
+	UITheme.style_sw_button(reset_btn, "normal", 10, 8)
 	reset_btn.pressed.connect(_reset_prep_default)
 	prep_btns.add_child(reset_btn)
 
@@ -15059,8 +15208,10 @@ func _refresh_prep_panel() -> void:
 		if rec is Dictionary and bool((rec as Dictionary).get("selected", false)):
 			sel_cnt += 1
 	if _prep_count_label != null:
-		var mode_note := "（本战必出锁定）" if bool(_prep_data.get("is_auto_only", false)) else "（点击队员切换出战 / 待命）"
-		_prep_count_label.text = "出战名额：%d / %d  %s" % [sel_cnt, max_allies, mode_note]
+		var mode_note := "（本战必出锁定）" if bool(_prep_data.get("is_auto_only", false)) else "（点选队员加入出战）"
+		_prep_count_label.text = "已选出战：%d / %d  %s" % [sel_cnt, max_allies, mode_note]
+	if _prep_start_btn != null:
+		_prep_start_btn.disabled = sel_cnt <= 0
 
 	for c in _prep_roster_box.get_children():
 		c.queue_free()
@@ -15112,21 +15263,36 @@ func _toggle_prep_member(idx: int) -> void:
 		if r is Dictionary and bool((r as Dictionary).get("selected", false)):
 			sel_cnt += 1
 	if bool(rec.get("selected", false)):
-		if sel_cnt <= 1:
-			_status_label.text = "至少需要保留 1 名我方角色出战"
-			return
 		rec["selected"] = false
 	else:
 		if sel_cnt >= max_allies:
-			_status_label.text = "本场最多只能出战 %d 人，请先撤下其他队员" % max_allies
+			_status_label.text = "本场最多只能出战 %d 人，请先取消其他队员" % max_allies
 			return
 		rec["selected"] = true
 	_rebuild_allies_from_prep()
 	_refresh_prep_panel()
 
+func _select_all_prep() -> void:
+	var roster: Array = _prep_data.get("roster", [])
+	var max_allies: int = maxi(1, int(_prep_data.get("max_allies", 6)))
+	var sel_cnt := 0
+	for r in roster:
+		if r is Dictionary and bool((r as Dictionary).get("selected", false)):
+			sel_cnt += 1
+	for r in roster:
+		if sel_cnt >= max_allies:
+			break
+		if r is Dictionary and not bool((r as Dictionary).get("selected", false)):
+			(r as Dictionary)["selected"] = true
+			sel_cnt += 1
+	_rebuild_allies_from_prep()
+	_refresh_prep_panel()
+
 func _reset_prep_default() -> void:
-	if _request.get("prep", null) is Dictionary:
-		_prep_data = (_request["prep"] as Dictionary).duplicate(true)
+	var roster: Array = _prep_data.get("roster", [])
+	for r in roster:
+		if r is Dictionary and not bool((r as Dictionary).get("required", false)):
+			(r as Dictionary)["selected"] = false
 	_rebuild_allies_from_prep()
 	_refresh_prep_panel()
 
@@ -15163,16 +15329,41 @@ func _rebuild_allies_from_prep() -> void:
 	units = new_units
 	# 变更出战名单会改变所有人的轻功排名，战场指定起点仍优先。
 	Rules.set_opening_atb(units, _event_base(), _battle_war_id, _opening_rolls)
-	_snap_all_atb_visuals()
 	var forced: Dictionary = SpecialRules.get_rule(_battle_war_id).get("battle_start", {}).get("atb_set", {})
 	for u in units:
 		u["zddh"] = _battle_war_id
+		if _melee_mode == 1:
+			u["melee_mode"] = 1
 		_recalc_unit_speed(u)
 		if not forced.is_empty() and int(forced.get("pid", u.person_id)) == u.person_id and forced.get("team", "all") in ["all", u.team]:
 			u.atb = float(forced.value)
+	_snap_all_atb_visuals()
 	_init_unit_facings()
 	_cam_target = _units_center_world()
+	_refresh_atb_bar()
 	queue_redraw()
+
+func _apply_battle_start_rules_once() -> void:
+	if _battle_start_rules_applied:
+		return
+	_battle_start_rules_applied = true
+	# Round 83：战 332 且 WarArg1==0 时为 564 预置回溯（HUISUTIME=100 + 快照；src: 158582-158616）
+	var wararg83: int = 0
+	if Game != null and Game.event_ctx != null and Game.event_ctx.cc_vars is Dictionary:
+		wararg83 = int(Game.event_ctx.cc_vars.get("WarArg1", 0))
+	if _battle_war_id == 332 and wararg83 == 0:
+		for u_v in units:
+			if u_v is Dictionary and _match_id(int(u_v.get("person_id", -1)), 564):
+				var uz: Dictionary = u_v
+				uz["huisutime"] = 100
+				uz["huisusnap"] = {
+					"hp": int(uz.get("hp", 0)), "mp": int(uz.get("mp", 0)),
+					"stamina": int(uz.get("stamina", 0)),
+					"hurt_deg": int(uz.get("hurt_deg", 0)), "poison_deg": int(uz.get("poison_deg", 0)),
+					"ice_deg": int(uz.get("ice_deg", 0)), "burn_deg": int(uz.get("burn_deg", 0)),
+					"seal_deg": 0, "bleed_deg": 0,
+				}
+	_special_start_msgs = SpecialRules.apply_battle_start(_battle_war_id, units, Game.event_ctx if Game != null else null)
 
 func _confirm_prep() -> void:
 	if not _prep_open:
@@ -15193,11 +15384,20 @@ func _confirm_prep() -> void:
 	_prep_open = false
 	if _prep_panel != null:
 		_prep_panel.visible = false
+	_apply_battle_start_rules_once()
+	for u_v in units:
+		if u_v is Dictionary:
+			_recalc_unit_speed(u_v as Dictionary)
 	_turn_tick_scale = 0.0
+	_snap_all_atb_visuals()
+	_refresh_atb_bar()
 	if _offer_preformation() or _offer_pre_huanhua():
 		return
 	if _status_label != null:
-		_status_label.text = "战斗开始！等待角色集气满 1000 后即可行动"
+		if not _special_start_msgs.is_empty():
+			_status_label.text = "；".join(_special_start_msgs)
+		else:
+			_status_label.text = "战斗开始！等待角色集气满 1000 后即可行动"
 	queue_redraw()
 
 ## 原版布阵询问发生在选人之后、时序开始之前。无头、非事件样例保留旧默认站位。

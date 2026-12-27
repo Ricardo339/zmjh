@@ -18,6 +18,12 @@ var _entrances: Array = []   # 主地图入口列表：[{name, x, y, unlocked, s
 var _exits: Array = []       # 子地图出口 / 跳转点：[{x, y, kind}]
 var _hover_text: String = ""
 var _pulse: float = 0.0
+var _pulse_redraw_acc: float = 0.0
+var _last_footer_text: String = ""
+var _last_footer_color: Color = Color(-1.0, -1.0, -1.0, -1.0)
+var _last_player_cell: Vector2i = Vector2i(-9999, -9999)
+var _last_on_ship: bool = false
+var _last_hover_text: String = ""
 
 var _canvas_size: int = CANVAS_SIZE
 var _title_lbl: Label
@@ -154,16 +160,32 @@ func _process(delta: float) -> void:
 	if not visible or map_view == null or map_view.data == null:
 		return
 	_pulse += delta * 4.0
-	if _footer_lbl != null:
+	_pulse_redraw_acc += delta
+	var p := map_view.player_cell
+	var on_ship := map_view.player_on_ship
+	var changed := (p != _last_player_cell) or (on_ship != _last_on_ship) or (_hover_text != _last_hover_text)
+	if changed:
+		_last_player_cell = p
+		_last_on_ship = on_ship
+		_last_hover_text = _hover_text
+	if _footer_lbl != null and (changed or _last_footer_text.is_empty()):
+		var next_text: String
+		var next_col: Color
 		if not _hover_text.is_empty():
-			_footer_lbl.text = _hover_text
-			_footer_lbl.add_theme_color_override("font_color", UITheme.SW_CINNABAR)
+			next_text = _hover_text
+			next_col = UITheme.SW_CINNABAR
 		else:
-			var p := map_view.player_cell
-			var ship_tag := " · 乘船" if map_view.player_on_ship else ""
-			_footer_lbl.text = "X %d · Y %d%s" % [p.x, p.y, ship_tag]
-			_footer_lbl.add_theme_color_override("font_color", Color(0.18, 0.44, 0.62) if map_view.player_on_ship else UITheme.SW_INK_MUTED)
-	if _canvas != null:
+			var ship_tag := " · 乘船" if on_ship else ""
+			next_text = "X %d · Y %d%s" % [p.x, p.y, ship_tag]
+			next_col = Color(0.18, 0.44, 0.62) if on_ship else (UITheme.SW_INK_SOFT if MobileUI.active else UITheme.SW_INK_MUTED)
+		if next_text != _last_footer_text:
+			_last_footer_text = next_text
+			_footer_lbl.text = next_text
+		if next_col != _last_footer_color:
+			_last_footer_color = next_col
+			_footer_lbl.add_theme_color_override("font_color", next_col)
+	if _canvas != null and (changed or _pulse_redraw_acc >= 0.10):
+		_pulse_redraw_acc = 0.0
 		_canvas.queue_redraw()
 
 # ---------------- 底图烘焙与缓存 ----------------

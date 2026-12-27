@@ -3615,6 +3615,7 @@ static func hurt_life(a: Dictionary, d: Dictionary, ctx: Dictionary) -> Dictiona
 			dng = (dng if dng > 0.0 else calc_defense_qi(a, d, ctx)) + 200.0 * layers
 			ctx["dng"] = int(dng)
 			txwz.append("四象刀阵抵御")
+			cast_guards.append("四象刀阵抵御")
 		else:
 			for _i in range(layers):
 				hurt6 = float(int(hurt6 * 1.1))
@@ -4265,11 +4266,13 @@ static func hurt_life(a: Dictionary, d: Dictionary, ctx: Dictionary) -> Dictiona
 		if shadow_break:
 			hurt6 = float(int(hurt6 * 0.5))
 		txwz.append(String(chain_guard.event))
+		cast_guards.append(String(chain_guard.event))
 	var special_defense: Dictionary = TalentDefense.late_avoidance(defense_script, a, d, hurt6, ctx)
 	hurt6 = float(special_defense.hurt)
 	if not String(special_defense.event).is_empty():
 		steps.append(String(special_defense.event))
 		txwz.append(String(special_defense.event))
+		cast_guards.append(String(special_defense.event))
 	if bool(special_defense.dodge):
 		return {"hurt": 0.0, "crit": false, "steps": steps, "txwz": txwz, "shaqi": 0,
 			"time_penalty": 0, "raging": is_raging, "talent_dodged": true, "dodge_reason": special_defense.event}
@@ -4321,6 +4324,7 @@ static func hurt_life(a: Dictionary, d: Dictionary, ctx: Dictionary) -> Dictiona
 		hurt6 = 30.0 + float(_roll_n(ctx.get("quick_wit_roll20", -1), 20))
 		qi_ctx.ang = int(float(qi_ctx.ang) * 0.5)
 		txwz.append("机敏无双")
+		cast_guards.append("机敏无双")
 	if is_enemy84 and int(d.get("jjjp", 0)) == 7:
 		qi_ctx.dng = int(float(qi_ctx.dng) * 0.5)
 	# Round 57：ID60 习得逆运筋脉 104 受击且体力>50 → tmp1000=1（src: 99319-99353）
@@ -4355,7 +4359,9 @@ static func hurt_life(a: Dictionary, d: Dictionary, ctx: Dictionary) -> Dictiona
 		var discovered := discover_dugu_flaw(a, d, sk_id84, ctx, base_hl)
 		if discovered > 0:
 			var flaw_skill := sk_dict if discovered == sk_id84 else ContentDB.get_skill(str(discovered))
-			txwz.append("发现%s破绽" % String(flaw_skill.get("name", str(discovered))))
+			var flaw_tag := "发现%s破绽" % String(flaw_skill.get("name", str(discovered)))
+			txwz.append(flaw_tag)
+			cast_guards.append(flaw_tag)
 
 	# Round 84：以身化影（ID55）/ 螺旋九影（ID679）受击叠层与七影/九影额外行动（src: 105590-105725）
 	var sh84: Dictionary = ctx.get("shadow_precomputed", {})
@@ -4365,6 +4371,7 @@ static func hurt_life(a: Dictionary, d: Dictionary, ctx: Dictionary) -> Dictiona
 	if sh84_ev is Array:
 		for le_sh in (sh84_ev as Array):
 			txwz.append(String(le_sh))
+			cast_guards.append(String(le_sh))
 	# Round 84：六如真意（LRHT==91；不动如山伤害封顶 30、如林叠层/飞天神行、难知如阴额外行动）
 	var shield_amount := bahuang_shield(a,d,hurt6,qi_ctx)
 	if shield_amount > 0:
@@ -4399,6 +4406,7 @@ static func hurt_life(a: Dictionary, d: Dictionary, ctx: Dictionary) -> Dictiona
 	if ne84_ev is Array:
 		for le_ne in (ne84_ev as Array):
 			txwz.append(String(le_ne))
+			cast_guards.append(String(le_ne))
 	var am84: Dictionary = apply_hit_aftermath(a, d, qi_ctx, sk_dict, hurt6, int(ne84.get("neutral", 0)))
 	if match_id(pid_d_hl, 64, base_hl) and bool(ctx.get("commit_hit", false)):
 		d["kmht"] = clampi(int(qi_ctx.dng) + int(d.get("kmht", 0)) - int(qi_ctx.ang), 0, 2000)

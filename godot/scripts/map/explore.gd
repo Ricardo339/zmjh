@@ -103,6 +103,13 @@ var _gameplay: EventGameplay
 var _event_ui_host: Control
 ## 上次同步事件槽时的 EventContext.slots_version（变了就重取槽记录）
 var _slots_version := -1
+## 标记层脏检查缓存（静止时跳过每帧整屏地名牌/标记重绘，降低手机端 CPU/GPU 负载）
+var _last_marker_cam: Vector2 = Vector2(1e9, 1e9)
+var _last_marker_dest: Vector2i = Vector2i(-9999, -9999)
+var _last_marker_slots_ver: int = -9999
+var _last_marker_show_events: bool = false
+var _marker_orb_acc: float = 0.0
+var _has_fangyuan_orbs: bool = false
 ## 队伍跟随轨迹与补间状态
 var _trail: Array[Dictionary] = []
 var _follower_lerps: Array[Dictionary] = []
@@ -271,12 +278,16 @@ func _bind_events() -> void:
 func _refresh_event_slots() -> void:
 	if not _is_submap() or Game.event_ctx == null:
 		map_view.events = ContentDB.get_events(Game.current_submap_id)
+		_has_fangyuan_orbs = false
+		if Game.event_ctx != null:
+			_slots_version = Game.event_ctx.slots_version
 		return
 	var sid := int(Game.current_submap_id)
 	Game.event_ctx.bind_scene_slots(sid)
 	var recs: Array = Game.event_ctx.slot_records(sid).duplicate()
 	var gu_slot: Dictionary = FangyuanStoryScript.active_scene_gu_slot(Game.event_ctx, sid)
-	if not gu_slot.is_empty():
+	_has_fangyuan_orbs = not gu_slot.is_empty()
+	if _has_fangyuan_orbs:
 		recs.append(gu_slot)
 	map_view.events = recs
 	_slots_version = Game.event_ctx.slots_version
@@ -497,7 +508,7 @@ func _event_last_move_was_pan(res: Dictionary) -> bool:
 ## 执行一条事件槽：对白由 DialogueBox 展示；执行期间写入留在 Game.event_ctx。
 ## 阶段二起 run_slot 可等待（菜单 / 是非框 / 按键会挂起），本函数随之成为协程；
 ## 调用方无需等待它结束（由 EventGameplay.is_busy() 挡住移动与再次触发）。
-func _trigger_slot(event: Dictionary, trigger: int) -> void:
+func _trigger_slot(event: Dictionary, trigger: int, check_exit_after: bool = false) -> void:
 	if _gameplay == null:
 		return
 	_cancel_route()
@@ -517,6 +528,8 @@ func _trigger_slot(event: Dictionary, trigger: int) -> void:
 		cutscene_reset_camera()
 		_sync_hud_visibility()
 		_flash_hint(String(res.get("message", "")))
+		if check_exit_after and not _is_dialogue_open() and not _moving and not Game.is_scene_transitioning():
+			_check_exit()
 		return
 	_cancel_route()
 	_mouse_down = false
@@ -538,6 +551,8 @@ func _trigger_slot(event: Dictionary, trigger: int) -> void:
 	if not _is_dialogue_open():
 		cutscene_reset_camera()
 	_sync_followers_roster(false)
+	if check_exit_after and not _is_dialogue_open() and not _moving and not Game.is_scene_transitioning():
+		_check_exit()
 
 ## 事件体结束后执行其地图跳转请求（Go_SubScene / Init_SMap / JY.SubScene 写入）：
 ## 目标场景 + 原版坐标（0 基格，直接作落点）+ 朝向；切图后由 Explore._ready 应用朝向。
@@ -939,19 +954,20 @@ func _check_active_event() -> void:
 		_trigger_slot(ev, 1)
 		return
 
-## 经过(event3)：踏入该格即自动触发。
-func _check_pass_event() -> void:
+## 经过(event3)：踏入该格即自动触发。返回 true 表示已启动经过事件。
+func _check_pass_event(check_exit_after: bool = false) -> bool:
 	if _is_dialogue_open():
-		return
+		return false
 	if _is_modal_open():
-		return
+		return false
 	var cell := map_view.player_cell
 	for e in map_view.events:
 		if int(e.get("event3", 0)) <= 0:
 			continue
 		if int(e.get("x", -1)) == cell.x and int(e.get("y", -1)) == cell.y:
-			_trigger_slot(e, 3)
-			return
+			_trigger_slot(e, 3, check_exit_after)
+			return true
+	return false
 
 func _current_scene_name() -> String:
 	if _is_submap():
@@ -1004,10 +1020,28 @@ func _process(delta: float) -> void:
 			camera.global_position = map_view.player_world + _cutscene_cam_offset
 	if _marker_layer:
 		var last_step := _step_active and (not _pending_click.is_empty() or _pending_face.x >= 0)
-		_marker_layer.destination = _step_target if last_step else Vector2i(-1, -1)
+		var next_dest := _step_target if last_step else Vector2i(-1, -1)
 		if not _path.is_empty():
-			_marker_layer.destination = _path.back()
-		_marker_layer.queue_redraw()
+			next_dest = _path.back()
+		_marker_layer.destination = next_dest
+		var cam_now: Vector2 = camera.global_position if camera != null else Vector2.ZERO
+		var show_ev_now: bool = map_view.show_events if map_view != null else false
+		var cur_slots_ver: int = Game.event_ctx.slots_version if Game.event_ctx != null else _slots_version
+		var marker_dirty: bool = (cam_now.distance_squared_to(_last_marker_cam) > 0.01) \
+			or (next_dest != _last_marker_dest) \
+			or (show_ev_now != _last_marker_show_events) \
+			or (cur_slots_ver != _last_marker_slots_ver)
+		if _has_fangyuan_orbs:
+			_marker_orb_acc += delta
+			if _marker_orb_acc >= 0.066:
+				_marker_orb_acc = 0.0
+				marker_dirty = true
+		if marker_dirty:
+			_last_marker_cam = cam_now
+			_last_marker_dest = next_dest
+			_last_marker_show_events = show_ev_now
+			_last_marker_slots_ver = cur_slots_ver
+			_marker_layer.queue_redraw()
 	if Game.event_ctx != null and not dlg_busy:
 		_sync_ctx_player()
 	if Game.event_ctx != null and Game.event_ctx.slots_version != _slots_version:
@@ -1047,11 +1081,13 @@ func _update_walk(delta: float) -> void:
 			map_view.place_player(_step_target, _step_to)
 			_finish_follower_step()
 			_refresh_hud()
-			_check_exit()
-			if _moving:
+			# 先触发该格经过事件(event3)，再判定子图出口/跳转：
+			# 商家堡(1506/1545)、苗人凤居(1525/1552)、峨嵋派(4101)、黑龙潭(440)等
+			# 均把离场过场挂在出口格 slot 的 event3 上；先演完再由 _trigger_slot 决定离图。
+			if _check_pass_event(true):
 				map_view.player_moving = false
 				return
-			_check_pass_event()
+			_check_exit()
 			if _is_dialogue_open() or _moving:
 				map_view.player_moving = false
 				return
@@ -1149,7 +1185,9 @@ func _sync_touch_mode() -> void:
 		_touch_actions.visible = want_actions
 	if _touch_mode_btn != null:
 		var labels := ["摇杆", "点触", "双模"]
-		_touch_mode_btn.text = labels[mode]
+		var next_lbl: String = labels[mode]
+		if _touch_mode_btn.text != next_lbl:
+			_touch_mode_btn.text = next_lbl
 
 func _cycle_touch_mode() -> void:
 	if Game == null or Game.settings == null:

@@ -750,9 +750,22 @@ static func _build_prep_data(ctx: EventContext, war: Dictionary, default_allies:
 				if String(ad.get("mode", "")) == "auto" or not in_party or manual_ids.has(pid):
 					required_ids[pid] = true
 
+	var auto_list: Array = war.get("auto", [])
+	var has_auto_lock: bool = false
+	for k in range(mini(MAX_PARTICIPANTS, auto_list.size())):
+		var ax_v: int = int(ally_x[k]) if k < ally_x.size() else -1
+		var ay_v: int = int(ally_y[k]) if k < ally_y.size() else -1
+		if int(auto_list[k]) >= 0 and ax_v >= 0 and ay_v >= 0:
+			has_auto_lock = true
+			break
+	var game_mode: int = int(ctx.base.get("模式", 0)) if ctx != null else 0
+	var is_solo_mode: bool = (game_mode == 1 or game_mode == 3)
+	var free_pick_prep: bool = (not has_auto_lock) and (not is_solo_mode)
+
 	var roster: Array = []
 	var seen: Dictionary = {}
-	# 先加入默认必出/已选角色，再补全当前队伍里的其余候补队友
+	# 先加入默认必出/已选角色，再补全当前队伍里的其余候补队友。
+	# 自由选人模式下所有可选队员默认待命（selected=false），仅必出/助战角色预锁出战。
 	for a in default_allies:
 		if not (a is Dictionary):
 			continue
@@ -762,11 +775,12 @@ static func _build_prep_data(ctx: EventContext, war: Dictionary, default_allies:
 			continue
 		seen[pid] = true
 		var in_party := bool(ad.get("is_party", party.has(pid) if party_known else (pid == 0)))
+		var is_req := required_ids.has(pid)
 		roster.append({
 			"person_id": pid,
 			"props": ad.get("props", _person_props(ctx, pid)),
-			"required": required_ids.has(pid),
-			"selected": true,
+			"required": is_req,
+			"selected": is_req if free_pick_prep else true,
 			"is_party": in_party,
 		})
 	for pid_v in party:
@@ -784,23 +798,19 @@ static func _build_prep_data(ctx: EventContext, war: Dictionary, default_allies:
 			"selected": forced,
 			"is_party": true,
 		})
-	var auto_list: Array = war.get("auto", [])
-	var has_auto_lock: bool = false
-	for k in range(mini(MAX_PARTICIPANTS, auto_list.size())):
-		var ax_v: int = int(ally_x[k]) if k < ally_x.size() else -1
-		var ay_v: int = int(ally_y[k]) if k < ally_y.size() else -1
-		if int(auto_list[k]) >= 0 and ax_v >= 0 and ay_v >= 0:
-			has_auto_lock = true
-			break
-	var game_mode: int = int(ctx.base.get("模式", 0)) if ctx != null else 0
-	var is_solo_mode: bool = (game_mode == 1 or game_mode == 3)
 	var selectable_party: int = 0
 	for rec_v in roster:
 		if rec_v is Dictionary:
 			var rec_d: Dictionary = rec_v as Dictionary
 			if bool(rec_d.get("is_party", false)) and not bool(rec_d.get("required", false)):
 				selectable_party += 1
-	var show_prep: bool = (not has_auto_lock) and (not is_solo_mode) and (selectable_party >= 1)
+	var show_prep: bool = free_pick_prep and (selectable_party >= 1)
+	if not show_prep:
+		for rec_v in roster:
+			if rec_v is Dictionary:
+				var rec_d: Dictionary = rec_v as Dictionary
+				if default_selected.has(int(rec_d.get("person_id", -1))):
+					rec_d["selected"] = true
 	return {
 		"max_allies": max_allies,
 		"max_picks": max_picks,

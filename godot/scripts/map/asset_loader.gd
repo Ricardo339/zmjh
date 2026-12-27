@@ -74,16 +74,22 @@ static func load_atlas(group: String) -> AtlasData:
 				"atlas": int(frame.get("atlas", 0)),
 			})
 		data.items[String(id_key)] = frames
+		var s_key := String(id_key)
+		if s_key.is_valid_int():
+			data.items_int[int(s_key)] = frames
 	return data
 
 
 ## 图集解析结果（内部类，便于渲染器按 id 取帧）
 class AtlasData:
 	var items: Dictionary = {}
+	var items_int: Dictionary = {}
 	var textures: Array = []
 	var tile_scale: float = 1.0   # 高倍贴图倍率（契约 §2.7），缺省 1
 
 	func get_frames(id: int) -> Array:
+		if not items_int.is_empty():
+			return items_int.get(id, [])
 		return items.get(str(id), [])
 
 	func get_frame(id: int, frame_index: int) -> Dictionary:

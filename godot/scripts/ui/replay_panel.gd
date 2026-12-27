@@ -233,12 +233,18 @@ func _build() -> void:
 	_step_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_step_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	ctrl.add_child(_step_label)
+	var log_scroll := ScrollContainer.new()
+	log_scroll.custom_minimum_size = Vector2(0, MobileUI.size_for(110, 92) if MobileUI.active else 92)
+	log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	if MobileUI.active:
+		MobileUI.touch_scroll(log_scroll)
+	right.add_child(log_scroll)
 	_log_label = Label.new()
+	_log_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_log_label.add_theme_font_size_override("font_size", 13)
 	_log_label.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
-	_log_label.custom_minimum_size = Vector2(0, 64)
-	right.add_child(_log_label)
+	log_scroll.add_child(_log_label)
 	if MobileUI.active:
 		_canvas.custom_minimum_size = Vector2(360, 180)
 		MobileUI.readable(_card, MobileUI.size_for(22, 19), MobileUI.size_for(54, 46))
@@ -254,6 +260,7 @@ func refresh() -> void:
 		var lbl := Label.new()
 		lbl.text = "暂无符合条件的战斗录像。\n（完成一场战斗后会自动录制）"
 		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.custom_minimum_size = Vector2(MobileUI.size_for(380, 320) if MobileUI.active else 280, 0)
 		lbl.add_theme_font_size_override("font_size", MobileUI.size_for(22, 19) if MobileUI.active else 15)
 		lbl.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
 		_list_box.add_child(lbl)
