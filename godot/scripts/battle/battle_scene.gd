@@ -2845,8 +2845,11 @@ func _process(delta: float) -> void:
 	if scene_dirty:
 		queue_redraw()
 
-## 自适应时序推进：在每轮间隔开始时计算全员到顶的最短原版刻数，
-## 将本轮推进时间压到 0.24~0.75 秒内；所有角色严格共用同一倍率，相对快慢比例 100% 忠实原版。
+## 集气条推进基速：以固定原版刻速（55 刻/秒）推进，忠实保留前期轻功成长、强敌压迫与暴怒提速的手感差异；
+## 仅当全员极端低速或被杀气推底（自然等待超过上限秒数）时才做温和封顶，避免卡顿拖沓。
+const ATB_BASE_TICKS_PER_SEC := 55.0
+const ATB_MAX_WAIT_SEC := 2.4
+
 func _ensure_turn_tick_scale() -> void:
 	if _turn_tick_scale > 0.0:
 		return
@@ -2860,10 +2863,13 @@ func _ensure_turn_tick_scale() -> void:
 		if ticks < min_ticks:
 			min_ticks = ticks
 	if min_ticks >= 1e8:
-		_turn_tick_scale = 60.0
+		_turn_tick_scale = ATB_BASE_TICKS_PER_SEC
 		return
-	var target_sec := clampf(0.18 + min_ticks * 0.0032, 0.24, 0.72)
-	_turn_tick_scale = clampf(min_ticks / target_sec, 48.0, 560.0)
+	var natural_sec: float = min_ticks / ATB_BASE_TICKS_PER_SEC
+	if natural_sec > ATB_MAX_WAIT_SEC:
+		_turn_tick_scale = clampf(min_ticks / ATB_MAX_WAIT_SEC, ATB_BASE_TICKS_PER_SEC, 220.0)
+	else:
+		_turn_tick_scale = ATB_BASE_TICKS_PER_SEC
 
 func _ready_unit() -> Dictionary:
 	# 158963–158981 按战场顺序找人。自然集气恰好 1000 时尚不能行动。

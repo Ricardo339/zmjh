@@ -13,6 +13,7 @@ const SFX_POOL := 4
 const SHOUT_PACKS := {1: "guo", 2: "yue", 3: "tai", 4: "sch", 5: "dbh"}
 
 var bgm_player: AudioStreamPlayer
+var _bgm_tween: Tween = null
 var _sfx_pool: Array[AudioStreamPlayer] = []
 var _bgm_id := ""
 var _pre_battle_bgm_id: int = -1
@@ -24,6 +25,7 @@ func _ready() -> void:
 	_ensure_buses()
 	bgm_player = AudioStreamPlayer.new()
 	bgm_player.bus = "Music"
+	bgm_player.finished.connect(_on_bgm_finished)
 	add_child(bgm_player)
 	for i in SFX_POOL:
 		var p := AudioStreamPlayer.new()
@@ -116,19 +118,40 @@ func _play_bgm_internal(bgm_id: String) -> void:
 	var norm := _normalize_bgm_id(bgm_id)
 	if norm == _bgm_id and bgm_player.playing:
 		return
-	_bgm_id = norm
+	if _bgm_tween != null and _bgm_tween.is_valid():
+		_bgm_tween.kill()
+		_bgm_tween = null
 	var path := AssetLoader.resolve("%s/%s.ogg" % [BGM_DIR, norm])
 	if not ResourceLoader.exists(path):
+		_bgm_id = ""
 		bgm_player.stop()
 		return
 	var stream: AudioStream = load(path)
 	if stream == null:
+		_bgm_id = ""
+		bgm_player.stop()
 		return
+	_enable_stream_loop(stream)
+	_bgm_id = norm
 	bgm_player.stream = stream
 	bgm_player.volume_db = -40.0
 	bgm_player.play()
-	var tw := create_tween()
-	tw.tween_property(bgm_player, "volume_db", 0.0, 0.4)
+	_bgm_tween = create_tween()
+	_bgm_tween.tween_property(bgm_player, "volume_db", 0.0, 0.4)
+
+static func _enable_stream_loop(stream: AudioStream) -> void:
+	if stream is AudioStreamOggVorbis:
+		(stream as AudioStreamOggVorbis).loop = true
+	elif stream is AudioStreamMP3:
+		(stream as AudioStreamMP3).loop = true
+	elif stream is AudioStreamWAV:
+		(stream as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
+
+func _on_bgm_finished() -> void:
+	if _bgm_id.is_empty() or bgm_player == null or bgm_player.stream == null:
+		return
+	bgm_player.volume_db = 0.0
+	bgm_player.play()
 
 ## 归一化音乐 id：接受 "GAME170" / "170" / "0"，统一输出零填充到 2 位的 "GAME<NN>"。
 ## 资产侧 0..99 是两位补零（`GAME00.ogg` … `GAME99.ogg`），不补零会静默找不到曲子。
@@ -142,6 +165,9 @@ static func _normalize_bgm_id(raw: String) -> String:
 func stop_bgm() -> void:
 	_in_battle_bgm = false
 	_bgm_id = ""
+	if _bgm_tween != null and _bgm_tween.is_valid():
+		_bgm_tween.kill()
+		_bgm_tween = null
 	bgm_player.stop()
 
 # ---------------- 音效 / 语音 ----------------
