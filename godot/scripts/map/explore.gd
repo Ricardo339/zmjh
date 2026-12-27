@@ -1928,13 +1928,13 @@ func _build_hud() -> void:
 	top_actions.add_child(_hud_btn("舆图", _toggle_minimap, "normal"))
 	top_actions.add_child(_hud_btn("系统", _toggle_system, "normal"))
 
-	# 左上角：娱乐/肉鸽模式状态条（原版左上角绿/红「娱乐」存档状态徽记 + 当前天候 + 生效词条）
+	# 左上角（主角卡下方）：娱乐/肉鸽模式状态条（原版左上角绿/红「娱乐」存档状态徽记 + 当前天候 + 生效词条）
 	_rogue_hud = HBoxContainer.new()
 	_rogue_hud.name = "RogueHudStrip"
 	_rogue_hud.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	_rogue_hud.offset_left = 20.0
-	_rogue_hud.offset_top = 18.0
-	_rogue_hud.offset_bottom = 52.0
+	_rogue_hud.offset_top = 148.0
+	_rogue_hud.offset_bottom = 182.0
 	_rogue_hud.add_theme_constant_override("separation", 6)
 	_rogue_hud.visible = false
 	hud.add_child(_rogue_hud)
@@ -1966,14 +1966,14 @@ func _build_hud() -> void:
 		_minimap.hide())
 	hud.add_child(_minimap)
 
-	# 左下角：宋瓷青玉星盘主角仪（圆形头像徽章 + 轻盈月白半透明江湖丝带，释放左上角地图视野）
+	# 左上角：宋瓷青玉星盘主角仪（圆形头像徽章 + 血内条 + 道德/银两/江湖概览，双端统一置顶左上）
 	var party := PanelContainer.new()
 	party.name = "Party"
-	party.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	party.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	party.offset_left = 20.0
-	party.offset_right = 410.0
-	party.offset_top = -138.0
-	party.offset_bottom = -18.0
+	party.offset_right = 416.0
+	party.offset_top = 18.0
+	party.offset_bottom = 138.0
 	party.add_theme_stylebox_override("panel", UITheme.sw_card_style(
 		Color(UITheme.SW_IVORY_PURE.r, UITheme.SW_IVORY_PURE.g, UITheme.SW_IVORY_PURE.b, 0.88), Color(0.769, 0.604, 0.322, 0.50), 1, 14, 10, 26, 4))
 	hud.add_child(party)
@@ -2101,8 +2101,8 @@ func _build_hud() -> void:
 		party.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 		party.offset_left = 20
 		party.offset_top = 18
-		party.offset_right = 420
-		party.offset_bottom = 122
+		party.offset_right = 468 if MobileUI.phone else 424
+		party.offset_bottom = 128
 		_overview_row2.hide()
 		_rogue_hud.offset_top = 165
 		_rogue_hud.offset_bottom = 207
@@ -2389,16 +2389,15 @@ func _refresh_overview_labels() -> void:
 	if Game.event_ctx != null:
 		gold = Game.event_ctx.gold
 		tianshu = int(Game.event_ctx.base.get("天书数量", 0))
-		if Game.event_ctx.persons.has(0):
-			morality = int(Game.event_ctx.persons[0].get("品德", 50))
+		morality = Game.event_ctx.attrib(0, "品德")
 	var diff := String(Game.new_game_config.get("difficulty", "入门"))
 	var week := int(Game.new_game_config.get("week", 1))
 	var hkind := String(Game.new_game_config.get("hero_kind", "标准"))
 	var mode := String(Game.new_game_config.get("mode", "普通"))
-	_overview_row1.text = "正邪 %d  ·  银两 %d  ·  江湖 %s" % [morality, gold, Game.format_play_time()]
+	_overview_row1.text = "道德 %d  ·  银两 %d  ·  江湖 %s" % [morality, gold, Game.format_play_time()]
 	_overview_row2.text = "%s · %d周目 · 天书 %d · %s/%s" % [diff, week, tianshu, hkind, mode]
 	if MobileUI.active:
-		_overview_row1.text = "银两 %d · 天书 %d · %s" % [gold, tianshu, diff]
+		_overview_row1.text = "道德 %d · 银两 %d · 天书 %d" % [morality, gold, tianshu]
 
 func _style_hud_bar(bar: ProgressBar, fill_col: Color) -> void:
 	var bg := StyleBoxFlat.new()
