@@ -10046,7 +10046,7 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 			continue
 		if t_str.begins_with("击中要害") or t_str.begins_with("暴击"):
 			has_crit_tag = true
-		if t_str.begins_with("内功护体") or t_str.begins_with("抓住") or t_str.begins_with("撕开·"):
+		if t_str.begins_with("内功护体") or t_str.begins_with("抓住") or t_str.begins_with("撕开·") or t_str.begins_with("本系优势") or t_str.begins_with("本系劣势"):
 			beat1_target_tags.append(t_str)
 		else:
 			beat1_actor_tags.append(t_str)
@@ -10247,7 +10247,7 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 					_cam_target = cell_world(aim_cell)
 		for ti in beat1_target_tags.size():
 			var dtag: String = beat1_target_tags[ti]
-			if dtag.begins_with("抓住") or dtag.begins_with("撕开·"):
+			if dtag.begins_with("抓住") or dtag.begins_with("撕开·") or dtag.begins_with("本系优势") or dtag.begins_with("本系劣势"):
 				continue
 			_spawn_popup(target_cell, dtag, _txwz_color(dtag), 1, 18, 0.0, 0.74, false, "guard", "jianzhao_guard")
 		# Round 94：独孤九剑受击文本挂守方（原版 WAR.Person[enemyid]["特效文字3"]）
@@ -10303,6 +10303,10 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 				var split := dtag.begins_with("撕开·")
 				_spawn_popup(target_cell, dtag, Color("ffad50") if split else Color("f7d9a2"),
 					1, 18, 0.0, 0.70, false, "guard",
+					"%s → %s" % [actor.name, target.name])
+			elif dtag.begins_with("本系优势") or dtag.begins_with("本系劣势"):
+				_spawn_popup(target_cell, dtag, _txwz_color(dtag),
+					1, 18, 0.0, 0.74, false, "guard",
 					"%s → %s" % [actor.name, target.name])
 		if dmg > 0:
 			_spawn_popup(target_cell, "-%d" % dmg, ImpactStyle.number_color(impact_tier), 0,
@@ -11670,6 +11674,8 @@ static func _txwz_color(tag: String) -> Color:
 		return Color(0.98, 0.80, 0.30)
 	if tag.begins_with("内功护体") or tag.begins_with("本系优势"):
 		return Color(0.48, 0.86, 0.82)
+	if tag.begins_with("本系劣势"):
+		return Color(0.92, 0.62, 0.44)
 	if tag.begins_with("中毒"):
 		return Color(0.36, 0.88, 0.48)
 	if tag.begins_with("内伤"):
