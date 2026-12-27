@@ -645,19 +645,10 @@ func _draw_custom_hero_walk() -> bool:
 		float(frame.get("w", 0)), float(frame.get("h", 0)))
 	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
 		return false
-	var f0: Dictionary = frames[0] as Dictionary
-	var base_h: float = float(f0.get("dy", f0.get("h", rect.size.y)))
-	if base_h <= 1.0:
-		base_h = rect.size.y
-	var hero_h: float = _hero_logical_height()
 	var is_sub: bool = data != null and data.is_submap
-	# 原生 1x 像素精灵（~50..72px）在子图上按精确 1.0 倍绘制，保证每个像素点与周边 NPC/地砖 1:1 严格对齐无锯齿拉伸
-	var fscale: float = 1.0
-	if is_sub:
-		if base_h > 76.0 or base_h < 42.0:
-			fscale = 60.0 / maxf(1.0, base_h)
-	else:
-		fscale = hero_h / maxf(1.0, base_h)
+	# 原版 LoadWalk() 对所有行走图采用统一倍率（子地图 100%，大地图 75% ≈ hero_h / 55.0），
+	# 不按单帧画布高度归一，保证原生 1x 精灵与周边 NPC/队友比例一致。
+	var fscale: float = 1.0 if is_sub else (_hero_logical_height() / 55.0)
 	var anchor_off := Vector2(float(frame.get("dx", 0)), float(frame.get("dy", 0)))
 	draw_texture_rect_region(tex, Rect2(player_world - anchor_off * fscale * S, rect.size * fscale * S), rect, Color(1, 1, 1, 1), false)
 	return true
@@ -907,16 +898,11 @@ func _draw_follower_item(it: Dictionary) -> void:
 		float(frame.get("w", 0)), float(frame.get("h", 0)))
 	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
 		return
-	var base_h: float = rect.size.y
-	var f0_v: Variant = frames[0]
-	if f0_v is Dictionary:
-		var bh: float = float((f0_v as Dictionary).get("h", 0))
-		if bh > 1.0:
-			base_h = bh
-	var hero_h: float = _hero_logical_height()
 	var is_sub: bool = data != null and data.is_submap
-	var target_h: float = 55.0 if is_sub else (hero_h * 1.02)
-	var fscale: float = target_h / maxf(1.0, base_h)
+	# 原版 LoadWalk()（dream_v2_zh.lua: CC.WALKSCALE 为空）对所有角色使用统一固定倍率：
+	# 子地图 100%（1.0），大地图 75%（hero_h / 55.0 ≈ 41/55 = 0.745）。
+	# 切勿按 frames[0].h 归一，因为不同角色行走图画布含不同透明留白（52..127px），按画布高会压小人物。
+	var fscale: float = 1.0 if is_sub else (_hero_logical_height() / 55.0)
 	var anchor_off := Vector2(float(frame.get("dx", 0)), float(frame.get("dy", 0)))
 	var world_v: Variant = f.get("world", Vector2.ZERO)
 	var anchor: Vector2 = world_v if world_v is Vector2 else Vector2.ZERO

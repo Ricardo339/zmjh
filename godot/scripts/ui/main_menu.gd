@@ -8,7 +8,7 @@ const AchievementPanelScript := preload("res://scripts/ui/achievement_panel.gd")
 const ReplayPanelScript := preload("res://scripts/ui/replay_panel.gd")
 const BossRushPanelScript := preload("res://scripts/ui/boss_rush_panel.gd")
 const FangyuanSystemScript := preload("res://scripts/data/fangyuan_system.gd")
-const APP_VERSION := "v1.2.1"
+const APP_VERSION := "v1.2.5"
 
 var settings_panel: Control
 var save_load_panel: Control
