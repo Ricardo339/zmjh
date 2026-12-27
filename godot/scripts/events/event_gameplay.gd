@@ -219,7 +219,12 @@ func run_event(eid: int, slot: int = -1) -> Dictionary:
 			last_blocked = "事件 #%d 有 %d 句对白，但没有可用的对白框" % [eid, lines.size()]
 		event_executed.emit(eid, res)
 	if not _dialogue_open and (dialogue == null or not is_instance_valid(dialogue) or not dialogue.is_open()):
-		end_skip()
+		var has_jump: bool = res.get("jump", {}) is Dictionary and not (res.get("jump", {}) as Dictionary).is_empty()
+		if has_jump and not _skipped_gains.is_empty():
+			# 即将切图销毁本场景的 GainToast，先阻塞展示跳过期间变动摘要，避免一帧闪没
+			await flush_skip_before_battle()
+		else:
+			end_skip()
 		_clear_lingering_fx()
 		ui_cutscene_reset_camera()
 	return {
@@ -265,7 +270,12 @@ func run_use_thing(thing_id: int) -> Dictionary:
 		_dialogue_open = true
 		dialogue.open_lines(lines)
 	if not _dialogue_open and (dialogue == null or not is_instance_valid(dialogue) or not dialogue.is_open()):
-		end_skip()
+		var has_jump: bool = res.get("jump", {}) is Dictionary and not (res.get("jump", {}) as Dictionary).is_empty()
+		if has_jump and not _skipped_gains.is_empty():
+			# 即将切图销毁本场景的 GainToast，先阻塞展示跳过期间变动摘要，避免一帧闪没
+			await flush_skip_before_battle()
+		else:
+			end_skip()
 		_clear_lingering_fx()
 		ui_cutscene_reset_camera()
 	var ok := bool(res.get("ok", false))
@@ -312,7 +322,12 @@ func run_leave_team(slot: int) -> Dictionary:
 		_dialogue_open = true
 		dialogue.open_lines(lines)
 	if not _dialogue_open and (dialogue == null or not is_instance_valid(dialogue) or not dialogue.is_open()):
-		end_skip()
+		var has_jump: bool = res.get("jump", {}) is Dictionary and not (res.get("jump", {}) as Dictionary).is_empty()
+		if has_jump and not _skipped_gains.is_empty():
+			# 即将切图销毁本场景的 GainToast，先阻塞展示跳过期间变动摘要，避免一帧闪没
+			await flush_skip_before_battle()
+		else:
+			end_skip()
 		_clear_lingering_fx()
 		ui_cutscene_reset_camera()
 	var ok := bool(res.get("ok", false))
@@ -415,7 +430,10 @@ func ui_talk(line: Dictionary) -> void:
 
 ## EventRunner 经 ui 回调：打开选择 / 消息 / 等待面板，返回选中项 0 基下标（取消 -1）。
 func ui_choice(spec: Dictionary) -> int:
-	end_skip()
+	if not _skipped_gains.is_empty():
+		await flush_skip_before_battle()
+	else:
+		end_skip()
 	if choice == null or not is_instance_valid(choice):
 		return -1
 	var r: int = await choice.choose(spec)
@@ -423,7 +441,10 @@ func ui_choice(spec: Dictionary) -> int:
 
 ## EventRunner 经 ui 回调：等待玩家按键 / 点击，可带显示文本。
 func ui_wait(text: String) -> void:
-	end_skip()
+	if not _skipped_gains.is_empty():
+		await flush_skip_before_battle()
+	else:
+		end_skip()
 	if choice == null or not is_instance_valid(choice):
 		return
 	await choice.choose({"mode": "wait", "body": text})
@@ -730,7 +751,10 @@ func _unmount_menu_panel(panel: Variant) -> void:
 ## {cancelled, index, thing_id, count}（取消时 cancelled=true, thing_id=-1）。
 func ui_item_grid(ids: Array, counts: Array, title: String = "选择物品", allow_cancel: bool = true,
 		names: Dictionary = {}, infos: Dictionary = {}, icons: Dictionary = {}) -> Dictionary:
-	end_skip()
+	if not _skipped_gains.is_empty():
+		await flush_skip_before_battle()
+	else:
+		end_skip()
 	var panel: Variant = _mount_menu_panel(ITEM_GRID_SCRIPT)
 	if panel == null:
 		return {"cancelled": true, "index": -1, "thing_id": -1, "count": 0}
@@ -740,7 +764,10 @@ func ui_item_grid(ids: Array, counts: Array, title: String = "选择物品", all
 
 ## SelectTeamMenu：返回 1 基队伍槽号；取消 0。
 func ui_team(entries: Array, title: String = "选择队员", allow_cancel: bool = true) -> int:
-	end_skip()
+	if not _skipped_gains.is_empty():
+		await flush_skip_before_battle()
+	else:
+		end_skip()
 	var panel: Variant = _mount_menu_panel(TEAM_SCRIPT)
 	if panel == null:
 		return 0
@@ -751,7 +778,10 @@ func ui_team(entries: Array, title: String = "选择队员", allow_cancel: bool 
 ## InputNum：返回 int；取消返回 null。
 func ui_input_num(title: String, min_num: int, max_num: int, allow_cancel: bool = true,
 		default_value: int = -1) -> Variant:
-	end_skip()
+	if not _skipped_gains.is_empty():
+		await flush_skip_before_battle()
+	else:
+		end_skip()
 	var panel: Variant = _mount_menu_panel(INPUT_NUM_SCRIPT)
 	if panel == null:
 		return null
@@ -761,7 +791,10 @@ func ui_input_num(title: String, min_num: int, max_num: int, allow_cancel: bool 
 
 ## ChallengeMenu：返回选中格 value；取消 -1。
 func ui_challenge(menu: Variant, headers: Array = []) -> int:
-	end_skip()
+	if not _skipped_gains.is_empty():
+		await flush_skip_before_battle()
+	else:
+		end_skip()
 	var panel: Variant = _mount_menu_panel(CHALLENGE_SCRIPT)
 	if panel == null:
 		return -1
@@ -773,7 +806,10 @@ func ui_challenge(menu: Variant, headers: Array = []) -> int:
 ## 通用交易/制作面板。payload 字段：title, items, currency, headers（见 MenuPanelActions）。
 ## on_confirm(cost, items) 每次确认回调；面板保持打开直到离开/取消。
 func ui_trade(payload: Dictionary, on_confirm: Callable) -> Dictionary:
-	end_skip()
+	if not _skipped_gains.is_empty():
+		await flush_skip_before_battle()
+	else:
+		end_skip()
 	var panel: Variant = _mount_menu_panel(TRADE_SCRIPT)
 	if panel == null:
 		return {"transactions": [], "remaining": int((payload.get("currency", {}) as Dictionary).get("val", 0))}

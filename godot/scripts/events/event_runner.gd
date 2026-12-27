@@ -285,7 +285,7 @@ func call_op(op: int, args: Array) -> Dictionary:
 			if bool(r2.get("ok", false)) and ui != null and ui.has_method("ui_gain_toast"):
 				var tid: int = _arg(args, 0, -1)
 				var num: int = _arg(args, 1, 0)
-				if num != 0:
+				if _ctx.things.has(tid) and num != 0:
 					var info2: Dictionary = _format_item_change(tid, num)
 					await ui.ui_gain_toast(String(info2.get("text", "")), String(info2.get("icon_rel", "")), "物")
 			return r2
@@ -313,9 +313,22 @@ func call_op(op: int, args: Array) -> Dictionary:
 			if bool(r10.get("ok", false)) and ui != null and ui.has_method("ui_gain_toast"):
 				var pid10: int = _arg(args, 0, -1)
 				var detail10: String = String(r10.get("detail", ""))
-				if pid10 >= 0 and not detail10.contains("未载入") and not detail10.contains("未入队"):
+				var added10: bool = bool(r10.get("added", pid10 >= 0 and not detail10.contains("未载入") and not detail10.contains("未入队")))
+				if pid10 >= 0 and added10:
 					var pname10: String = _ctx.person_name(pid10)
 					await ui.ui_gain_toast("%s 加入队伍" % pname10, "", "队")
+				# 原版 instruct_10 (L31640-31653)：无论队伍是否已满，转入背包的携带物品均逐项调用 instruct_2 提示
+				var moved10_v: Variant = r10.get("moved_items", [])
+				if moved10_v is Array:
+					for mv_v in (moved10_v as Array):
+						if not (mv_v is Dictionary):
+							continue
+						var mv: Dictionary = mv_v as Dictionary
+						var mtid: int = int(mv.get("id", -1))
+						var mnum: int = int(mv.get("num", 0))
+						if mtid >= 0 and mnum > 0:
+							var minfo: Dictionary = _format_item_change(mtid, mnum)
+							await ui.ui_gain_toast(String(minfo.get("text", "")), String(minfo.get("icon_rel", "")), "物")
 			return r10
 		13:
 			if _fx_layer() == null:
@@ -402,20 +415,24 @@ func call_op(op: int, args: Array) -> Dictionary:
 			return r32
 		33:
 			var r33: Dictionary = interpreter.call_op(33, args, _ctx)
-			if bool(r33.get("ok", false)) and args.size() >= 3 and _arg(args, 2, -1) == 0:
+			if bool(r33.get("ok", false)) and _arg(args, 2, 0) == 0:
+				var pid33: int = _ctx.map_person(_arg(args, 0, 0))
+				var pname33: String = _ctx.person_name(pid33)
 				var wg_id: int = _arg(args, 1, 0)
 				var wg_rec: Dictionary = _ctx.wugong(wg_id)
 				var sname: String = str(wg_rec.get("名称", ""))
 				if sname.is_empty():
 					sname = "武功#%d" % wg_id
 				if ui != null and ui.has_method("ui_gain_toast"):
-					await ui.ui_gain_toast("领悟武功【%s】" % sname, "", "武")
+					await ui.ui_gain_toast("%s 领悟武功【%s】" % [pname33, sname], "", "武")
 			return r33
 		34:
 			var r34: Dictionary = interpreter.call_op(34, args, _ctx)
 			var val34: int = _arg(args, 1, 0)
 			if bool(r34.get("ok", false)) and val34 != 0 and ui != null and ui.has_method("ui_gain_toast"):
-				await ui.ui_gain_toast("资质 %+d" % val34, "", "悟")
+				var pid34: int = _ctx.map_person(_arg(args, 0, 0))
+				var pname34: String = _ctx.person_name(pid34)
+				await ui.ui_gain_toast("%s 资质 %+d" % [pname34, val34], "", "悟")
 			return r34
 		37:
 			var r37: Dictionary = interpreter.call_op(37, args, _ctx)
@@ -1273,9 +1290,9 @@ func _call_fn(fname: String, args: Array) -> Dictionary:
 				"派生属性重算未接线")
 		# —— 语义已对照原版 Lua 的具名函数（各条注明 src 行号）——
 		"JoinTeam":
-			# src: dream_v2_zh.lua:31658 → instruct_10（入队 + 携带物品转入背包）
+			# src: dream_v2_zh.lua:31658 → instruct_10（入队 + 携带物品转入背包，走完整 UI/跳过提示通道）
 			var jt_pid := _arg(args, 0, -1)
-			var jt_eff: Dictionary = _call_op_sync(10, [jt_pid])
+			var jt_eff: Dictionary = await call_op(10, [jt_pid])
 			return _fn_ok("JoinTeam(%d) → instruct_10：%s" % [jt_pid, String(jt_eff.get("detail", ""))], null,
 				PLANE_LOGIC, String(jt_eff.get("todo", "")))
 		"TurnLight":
@@ -2155,7 +2172,7 @@ func _fn_get_sxb(args: Array) -> Dictionary:
 	_ctx.set_attrib(_ctx.map_person(566), "天赋轻功", 140)
 	await _fn_turn_dark([])
 	await _fn_turn_light([])
-	_call_op_sync(2, [271, 1])
+	await call_op(2, [271, 1])
 	return _fn_ok("GetSXB(%s)：分支=%s，NZID=%d；已执行四象步法传授与奖励" % [
 		"flag" if flag_present else "nil", branch, nzid], null, PLANE_ENGINE)
 
@@ -2920,20 +2937,23 @@ func _fn_fill_color(args: Array) -> Dictionary:
 		null, PLANE_ENGINE, "alpha 按 0..255 折算；绘制项保留到 Cls / TurnLight")
 
 ## GetItem(thingid,num)：src: dream_v2_zh.lua:31470
-## JY.Thing[thingid]==nil 直接返回；instruct_32(thingid,num)；DrawStrBoxWaitKey("得到物品【…】X n"/"失去物品…")。
+## JY.Thing[thingid]==nil 直接返回；instruct_32(thingid,num)；与 instruct_2 同通道提示并支持跳过期间摘要。
 func _fn_get_item(args: Array) -> Dictionary:
 	var gi_tid := _arg(args, 0, -1)
 	var gi_num := _arg(args, 1, 0)
 	if not _ctx.things.has(gi_tid):
 		return _fn_ok("GetItem(%d, %+d)：JY.Thing 中无此物品，原版直接返回" % [gi_tid, gi_num], null)
 	var gi_eff: Dictionary = _call_op_sync(32, [gi_tid, gi_num])
-	var gi_name := _ctx.thing_name(gi_tid)
-	var gi_text := "得到物品【%s】X%d" % [gi_name, gi_num] if gi_num > 0 else "失去物品【%s】X%d" % [gi_name, -gi_num]
+	var gi_info: Dictionary = _format_item_change(gi_tid, gi_num)
+	var gi_text := String(gi_info.get("text", ""))
+	var head := "GetItem(%d, %+d) → instruct_32：%s；提示「%s」" % [gi_tid, gi_num, String(gi_eff.get("detail", "")), gi_text]
+	if bool(gi_eff.get("ok", false)) and gi_num != 0 and ui != null and ui.has_method("ui_gain_toast"):
+		await ui.ui_gain_toast(gi_text, String(gi_info.get("icon_rel", "")), "物")
+		return _fn_ok(head + "，已提示", null, PLANE_ENGINE)
 	var cc := _cc_table()
 	var font := float(cc.get("DefaultFont", 39.0))
 	var px := float(cc.get("ScreenW", 1600.0)) / 2.0 - float(_display_units(gi_text)) * font / 4.0
 	var fx: Variant = _fx_layer()
-	var head := "GetItem(%d, %+d) → instruct_32：%s；提示「%s」" % [gi_tid, gi_num, String(gi_eff.get("detail", "")), gi_text]
 	if ui != null and ui.has_method("ui_wait") and fx != null:
 		fx.set_ephemeral_text(gi_text, px, 360.0, _fx_color(0xFC9410), font)
 		await ui.ui_wait(gi_text)
@@ -3194,7 +3214,7 @@ func _fn_choose_ns(args: Array) -> Dictionary:
 		pid, flag, pid, kind, String(eff.get("detail", ""))], null)
 
 ## WaitKey(flag, times, yield) / DrawStrBoxWaitKey(s, color, size, flag, boxcolor)：
-## 等待任意键或点击；有暂存文字（DrawStrBox）时一并显示。
+## 等待任意键或点击；有暂存文字（DrawStrBox）时一并显示；跳过剧情期间并入跳过摘要，不中途打断跳过。
 func _fn_wait_key(fname: String, args: Array) -> Dictionary:
 	var text := ""
 	if fname == "DrawStrBoxWaitKey":
@@ -3202,6 +3222,10 @@ func _fn_wait_key(fname: String, args: Array) -> Dictionary:
 	elif not _pending_box_text.is_empty():
 		text = _pending_box_text
 	_pending_box_text = ""
+	if ui != null and ui.has_method("is_skipping") and bool(ui.is_skipping()):
+		if not text.is_empty() and ui.has_method("record_skip_gain"):
+			ui.record_skip_gain(text, "", "示")
+		return _fn_ok("%s(…)：跳过演出，已记录提示" % fname, null, PLANE_ENGINE)
 	if ui == null or not ui.has_method("ui_wait"):
 		return _fn_fail(PLANE_UNWIRED, "%s(…)" % fname, "按键等待未挂接 UI")
 	await ui.ui_wait(text)
@@ -3221,8 +3245,15 @@ func _fn_train_book(args: Array) -> Dictionary:
 	var res: Dictionary = rules_script.train_book(_ctx, pid)
 	var msgs: Array = res.get("messages", [])
 	var combined := "\n".join(msgs)
-	if not combined.is_empty() and ui != null and ui.has_method("ui_wait"):
-		await ui.ui_wait(combined)
+	if not combined.is_empty() and ui != null:
+		if ui.has_method("is_skipping") and bool(ui.is_skipping()):
+			if ui.has_method("record_skip_gain"):
+				for m_v in msgs:
+					var ms: String = String(m_v).strip_edges()
+					if not ms.is_empty():
+						ui.record_skip_gain(ms, "", "武")
+		elif ui.has_method("ui_wait"):
+			await ui.ui_wait(combined)
 	return _fn_ok("War_PersonTrainBook(%d)：%s" % [pid, combined if not combined.is_empty() else "完成"], null)
 
 ## War_PersonTrainDrug(pid)：战后练药（src: dream_v2_zh.lua:96328-96402）
@@ -3232,8 +3263,15 @@ func _fn_train_drug(args: Array) -> Dictionary:
 	var res: Dictionary = rules_script.train_drug(_ctx, pid)
 	var msgs: Array = res.get("messages", [])
 	var combined := "\n".join(msgs)
-	if not combined.is_empty() and ui != null and ui.has_method("ui_wait"):
-		await ui.ui_wait(combined)
+	if not combined.is_empty() and ui != null:
+		if ui.has_method("is_skipping") and bool(ui.is_skipping()):
+			if ui.has_method("record_skip_gain"):
+				for m_v in msgs:
+					var ms: String = String(m_v).strip_edges()
+					if not ms.is_empty():
+						ui.record_skip_gain(ms, "", "物")
+		elif ui.has_method("ui_wait"):
+			await ui.ui_wait(combined)
 	return _fn_ok("War_PersonTrainDrug(%d)：%s" % [pid, combined if not combined.is_empty() else "完成"], null)
 
 # ------------------------------------------------------------------ 菜单接线（menus）

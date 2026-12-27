@@ -273,6 +273,7 @@ func _op10(args: Array, ctx: EventContext) -> Dictionary:
 				added = true
 				break
 	var moved: Array[String] = []
+	var moved_items: Array[Dictionary] = []
 	for i in range(1, 5):
 		var tid := ctx.attrib(personid, "携带物品%d" % i)
 		var n := ctx.attrib(personid, "携带物品数量%d" % i)
@@ -283,10 +284,16 @@ func _op10(args: Array, ctx: EventContext) -> Dictionary:
 			ctx.set_attrib(personid, "携带物品%d" % i, -1)
 			ctx.set_attrib(personid, "携带物品数量%d" % i, 0)
 			moved.append("%s×%d" % [ctx.thing_name(tid), n])
+			moved_items.append({"id": tid, "num": n})
 	var tail := "" if moved.is_empty() else "，转入背包：" + "、".join(moved)
+	var out: Dictionary
 	if not added:
-		return _eff(10, "team_change", true, "人物 #%d 未入队（队伍无空位或为主角本人）%s" % [personid, tail])
-	return _eff(10, "team_change", true, "人物 #%d 加入队伍%s" % [personid, tail])
+		out = _eff(10, "team_change", true, "人物 #%d 未入队（队伍无空位或为主角本人）%s" % [personid, tail])
+	else:
+		out = _eff(10, "team_change", true, "人物 #%d 加入队伍%s" % [personid, tail])
+	out["added"] = added
+	out["moved_items"] = moved_items
+	return out
 
 ## src: 31846 是非框（通用）
 func _op11(_args: Array, _ctx: EventContext) -> Dictionary:
