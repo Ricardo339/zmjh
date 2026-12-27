@@ -10437,7 +10437,7 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 		if not skip_fx:
 			_spawn_fx(target, actor)
 		if def_txdh >= 0:
-			_play_unit_eft(target_cell, def_txdh, 0.86, _txdh_frame_dt(), false)
+			_play_unit_eft(target_cell, def_txdh, 0.96, -1.0, false)
 		if pre_dodged and not pre_dodge_reason.is_empty() and beat1_target_tags.has(pre_dodge_reason):
 			_spawn_popup(target_cell, pre_dodge_reason, _txwz_color(pre_dodge_reason), 1, 20, 0.0, 0.76, false, "guard", "dodge_guard")
 		for gpop: String in extra_guard_popups:
@@ -10492,7 +10492,7 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 		_schedule_fx(impact_delay, fire_hit_fx)
 	if not is_sync and def_txdh >= 0:
 		var def_frames: int = maxi(1, int(_resolve_etf(str(def_txdh)).get("count", 16)))
-		var def_dur: float = minf(0.68, float(def_frames) * _txdh_frame_dt())
+		var def_dur: float = minf(0.76, float(def_frames) * _txdh_frame_dt(def_frames))
 		_strike_tail = maxf(_strike_tail, impact_delay + def_dur + 0.08)
 
 	# 第三拍独立显示异常，避免覆盖同一格的伤害数字。
@@ -10589,7 +10589,7 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 		if bool(cinfo.get("triggered", false)):
 			if def_txdh < 0:
 				_cast_at(impact_delay, is_sync, func() -> void:
-					_play_unit_eft(target_cell, 94, 0.84, _txdh_frame_dt(), false))
+					_play_unit_eft(target_cell, 94, 0.96, -1.0, false))
 			var cname: String = String(cinfo.get("name", "斗转星移"))
 			target.erase("counter_pending")
 			var counter_base_opts: Dictionary = {
@@ -11313,9 +11313,9 @@ func _director_commit(batch: Dictionary) -> float:
 	var cast_eft_dur: float = 0.0
 	if cast_eft >= 0:
 		var cast_frames: int = maxi(1, int(_resolve_etf(str(cast_eft)).get("count", 16)))
-		cast_eft_dur = minf(0.64, float(cast_frames) * _txdh_frame_dt())
+		cast_eft_dur = minf(0.74, float(cast_frames) * _txdh_frame_dt(cast_frames))
 	if cast_eft >= 0:
-		minimum_charge = maxf(minimum_charge, cast_eft_dur + 0.08)
+		minimum_charge = maxf(minimum_charge, cast_eft_dur + 0.22)
 	var extra := 0.0 if is_combo else maxf(0.0, minimum_charge - natural_charge)
 	# 反击可能已在本段之后入队，连同它的既定相对时刻整体平移。
 	if extra > 0.0:
@@ -11346,8 +11346,6 @@ func _director_commit(batch: Dictionary) -> float:
 		_cast_report_raw = cues.raw
 		_record_cast(cues.lines)
 		_render_cast_lines(planned_lines, maxf(0.12, total_window - 0.08) if is_combo else maxf(0.12, charge_end + 0.08))
-		if cast_eft >= 0 and not (is_combo and cast_eft == 168):
-			_play_unit_eft(info.actor_cell, cast_eft, 0.84, _txdh_frame_dt(), false)
 		if not is_combo:
 			actor["windup_aura_t"] = -1.0
 			actor.erase("windup_aura_style")
@@ -11355,6 +11353,11 @@ func _director_commit(batch: Dictionary) -> float:
 			if tier >= 2 and not followup and not cue_slots.is_empty():
 				AudioManager.play_sfx("E110")
 			_cam_target = cell_world(info.actor_cell))
+	if cast_eft >= 0 and not (is_combo and cast_eft == 168):
+		# 在镜头落位后于蓄势中段触发单位加力特效，避免 9 帧短特效（如紫霞加力 etf094）在横幅刚开/移镜时一闪而过
+		var cast_eft_delay: float = 0.0 if is_combo else minf(0.14, charge_end * 0.16)
+		_cast_at(start + cast_eft_delay, false, func() -> void:
+			_play_unit_eft(info.actor_cell, cast_eft, 0.96, -1.0, false))
 	# 全部真加持在起势即显示，中后段只统一提亮一次，同脚下收势相接。
 	if not cue_slots.is_empty():
 		var accent_slot := 2 if cue_slots.has(2) else int(cue_slots[0])
@@ -11523,22 +11526,26 @@ func _spawn_eft_sequence(actor: Dictionary, center_cell: Vector2i, aoe_cells: Di
 func _spawn_fx_at_cell(cell: Vector2i, actor: Dictionary, alpha: float = 0.98, show_ring: bool = true) -> void:
 	_spawn_fx_for_ids(cell, str(actor.get("effect_id", "")), str(actor.get("effect", "sword_qi")), alpha, show_ring)
 
-func _txdh_frame_dt() -> float:
-	return clampf(_battle_frame(), 0.022, 0.032)
+func _txdh_frame_dt(frame_count: int = 16) -> float:
+	if frame_count <= 12:
+		return maxf(0.046, clampf(_battle_frame() * 1.45, 0.044, 0.056))
+	if frame_count <= 22:
+		return clampf(_battle_frame() * 1.15, 0.032, 0.042)
+	return clampf(_battle_frame(), 0.024, 0.032)
 
 ## 在指定棋盘格播放原版 etfNNN 单位特效（攻方起手/守方护体闪避/运功/战术/特色指令/时序事件）。
 ## 返回特效预计持续时长（秒），可选锁定行动时钟以便短演出完整播完。
-func _play_unit_eft(cell: Vector2i, eft_id: int, alpha: float = 0.86, frame_dt: float = -1.0, lock_action: bool = false) -> float:
+func _play_unit_eft(cell: Vector2i, eft_id: int, alpha: float = 0.96, frame_dt: float = -1.0, lock_action: bool = false) -> float:
 	if eft_id < 0 or not _in_war_bounds(cell):
 		return 0.0
 	_spawn_fx_for_ids(cell, str(eft_id), "", alpha, false)
 	if _fx.is_empty():
 		return 0.0
 	var fx_entry: Dictionary = _fx.back()
-	var dt: float = _txdh_frame_dt() if frame_dt <= 0.0 else maxf(0.016, frame_dt)
-	fx_entry["frame_dt"] = dt
 	var cnt: int = maxi(1, int(fx_entry.get("count", 1)))
-	var dur: float = minf(0.68, float(cnt) * dt)
+	var dt: float = _txdh_frame_dt(cnt) if frame_dt <= 0.0 else maxf(0.016, frame_dt)
+	fx_entry["frame_dt"] = dt
+	var dur: float = minf(0.76, float(cnt) * dt)
 	if lock_action and DisplayServer.get_name() != "headless":
 		_action_lock_t = maxf(_action_lock_t, dur + 0.08)
 	return dur
@@ -11548,10 +11555,10 @@ func _play_tgrts_eft(mode: String, caster_cell: Vector2i, target_cells: Array[Ve
 	var self_id: int = int(spec.get("self", -1))
 	var tgt_id: int = int(spec.get("target", -1))
 	if self_id >= 0:
-		_play_unit_eft(caster_cell, self_id, 0.88, -1.0, lock_action)
+		_play_unit_eft(caster_cell, self_id, 0.96, -1.0, lock_action)
 	if tgt_id >= 0:
 		for tc: Vector2i in target_cells:
-			_play_unit_eft(tc, tgt_id, 0.86, -1.0, lock_action)
+			_play_unit_eft(tc, tgt_id, 0.94, -1.0, lock_action)
 
 func _spawn_fx_for_ids(cell: Vector2i, effect_id: String, legacy_eff: String, alpha: float = 0.98, show_ring: bool = true) -> void:
 	var entry := _resolve_etf(effect_id).duplicate(true)
@@ -11596,8 +11603,9 @@ func _resolve_etf(effect_id: String) -> Dictionary:
 	return entry
 
 func _update_fx(delta: float) -> void:
+	var kept: Array = []
 	for fx in _fx:
-		if fx.done:
+		if bool(fx.get("done", false)):
 			continue
 		fx.t += delta
 		var frame_count: int = int(fx.get("count", 0))
@@ -11610,6 +11618,9 @@ func _update_fx(delta: float) -> void:
 		var frame_idx := int(fx.t / dt)
 		if frame_idx >= frame_count:
 			fx.done = true
+		else:
+			kept.append(fx)
+	_fx = kept
 
 func _fx_frame_dt() -> float:
 	return FALLBACK_FX_DT
@@ -12199,7 +12210,7 @@ func _wrap_cast_text(text: String, font: Font, font_size: int, width: float, pre
 func _show_cast_lines(lines: Array, cell: Vector2i, effect: int, duration: float) -> void:
 	if effect >= 0:
 		# 保留双人合击与未进入导演时钟的原加力特效（含无头同步验证通道）。
-		_play_unit_eft(cell, effect, 0.80, _txdh_frame_dt(), false)
+		_play_unit_eft(cell, effect, 0.96, -1.0, false)
 	if _skill_banner == null:
 		return
 	_record_cast(lines)
@@ -13463,7 +13474,7 @@ func _draw_fx() -> void:
 	for fx in active_fx:
 		if float(fx.get("alpha", 0.98)) <= 0.005:
 			continue
-		var p := cell_world(fx.cell)
+		var p := cell_world(fx.cell) - Vector2(0.0, _cell_height_b(fx.cell) * BS)
 		if not fx.legacy.is_empty():
 			_draw_legacy_fx(fx, p)
 			continue
