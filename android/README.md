@@ -1,12 +1,12 @@
-# 逐梦江湖行 · 第二阶段手柄与触屏测试包
+# 逐梦江湖行 · v1.2.1 双端打包与操作说明
 
-v1.2.0-alpha.4 沿用 Windows v1.1.4 的剧情、地图与战斗规则。横屏 APK 位于 `build/android`，使用 Android 测试签名，包名为 `org.zmjh.remake.alpha`。适用于 ARM64，安装包声明最低 API 24。旧测试版用户可直接更新保留存档。低版本系统和低内存真机还需要实测。
+v1.2.1 在 v1.1.4 的剧情、地图与战斗基础上整合了触屏/手柄支持与多项地图交互、自动战斗立即切回手动等修复。横屏 APK 位于 `build/android`，使用 Android 测试签名，包名为 `org.zmjh.remake.alpha`，适用于 ARM64（最低 API 24），旧测试版用户可直接覆盖更新保留存档。Windows 正式版位于 `build/`（与 v1.1.4 互通存档），同一份内容打包为 `build/zmjh-v1.2.1-win64.zip`。
 
 鼠标悬停在可互动的人物或物件上会变成手形。单击或轻点可自动走近并互动，中途改点地面或手动走路会取消原目标。在寻梦阁可以试点双儿的身体、床头洗脸盆的蓝色盆沿，再分别点旁边两块空地。移动时留意墙面拼接处是否还有闪线。
 
 探索时，十字键与键盘的上下左右共用四向走格，分别对应屏幕上的右上、右下、左下、左上。按住单键时人物朝向固定。走路方式设为「逐键（原版）」时每次按下一格。实体左摇杆和触屏摇杆仍按屏幕方向行走。
 
-Windows 手柄测试版位于 `build/windows-controller`，同一份内容另有 ZIP。解压到单独的目录运行。它将设置和游戏进度保存在 `%APPDATA%\ZMJH-Controller-Test`，与日常 Windows 版分开。实体手柄的常用按键请看 [操作说明](controls.txt)。
+Windows 正式版位于 `build/逐梦江湖行-重制版.exe` 与 `build/zmjh-v1.2.1-win64.zip`，沿用原版存档目录与 v1.1.4 互通。如需单独隔离目录的手柄测试版，可使用 `-WindowsController` 参数导出到 `build/windows-controller`（存档目录 `%APPDATA%\ZMJH-Controller-Test`）。实体手柄的常用按键请看 [操作说明](controls.txt)。
 
 ## 试玩
 
@@ -19,7 +19,7 @@ Windows 手柄测试版位于 `build/windows-controller`，同一份内容另有
 
 ## 在本机重新打包
 
-使用 PowerShell 7，在仓库根目录执行 `pwsh -File .\android\build.ps1`。本机的独立工具目录位于仓库同级的 `_android114`，可用 `-ToolRoot` 指定其它位置。需要其中的 Godot 4.8 stable 便携编辑器、匹配的 Android 导出模板、已配置的 JDK、SDK 和 Build Tools 36.1.0。仅使用本机标准 Android 测试证书，勿用于商店发布。
+使用 Windows PowerShell 5.1 或 PowerShell 7，在仓库根目录执行 `powershell -File .\android\build.ps1` 导出 Android APK，或追加 `-WindowsRelease` 导出 Windows 正式版（`-WindowsController` 导出独立测试目录版）。本机的独立工具目录位于仓库同级的 `_android114`，可用 `-ToolRoot` 指定其它位置。需要其中的 Godot 4.8 stable 便携编辑器、匹配的导出模板、已配置的 JDK、SDK 和 Build Tools 36.1.0。仅使用本机标准 Android 测试证书，勿用于商店发布。
 
 版本名与编号取自 `android/export_presets.cfg`。脚本在新的临时目录中复制资源、配置安卓横屏与启动图，运行桌面和安卓布局及输入检查，导出后检查签名与对齐。APK 及 SHA-256 写入 `build/android`。同版本重复打包会更新同名测试文件。原 Windows 项目配置与发行文件不会被覆盖。
 

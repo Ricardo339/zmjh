@@ -1,43 +1,72 @@
-#requires -Version 7.0
-# Isolated ARM64 playtest or Windows controller build. The portable editor must
-# have the corresponding templates. Android also requires the SDK and JDK.
+﻿# Release & playtest build script for Android ARM64 and Windows x86_64.
+# Works in both Windows PowerShell 5.1 and PowerShell 7+.
+# Requires Godot 4.8 stable portable editor + matching export templates under $ToolRoot.
 param(
     [string] $ToolRoot = (Join-Path $PSScriptRoot '..\..\_android114'),
     [string] $TestKey = (Join-Path $env:USERPROFILE '.android\debug.keystore'),
-    [switch] $WindowsController
+    [switch] $WindowsRelease,
+    [switch] $WindowsController,
+    [switch] $SkipTests
 )
 $ErrorActionPreference = 'Stop'
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+function Write-Utf8NoBom([string] $Path, [string] $Content) {
+    [System.IO.File]::WriteAllText($Path, $Content, $utf8NoBom)
+}
+function New-Utf8Zip([string] $ZipPath, [string[]] $FilePaths) {
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    if (Test-Path -LiteralPath $ZipPath) { Remove-Item -LiteralPath $ZipPath -Force }
+    $fs = [System.IO.File]::Open($ZipPath, [System.IO.FileMode]::Create)
+    try {
+        $arc = New-Object System.IO.Compression.ZipArchive($fs, [System.IO.Compression.ZipArchiveMode]::Create, $false, [System.Text.Encoding]::UTF8)
+        try {
+            foreach ($fp in $FilePaths) {
+                $entryName = Split-Path -Leaf $fp
+                [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($arc, $fp, $entryName, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+            }
+        } finally { $arc.Dispose() }
+    } finally { $fs.Dispose() }
+}
+
 $repo = (Get-Item -LiteralPath "$PSScriptRoot\..").FullName
 $ToolRoot = (Get-Item -LiteralPath $ToolRoot).FullName
 $godot = "$ToolRoot\engine\Godot_v4.8-stable_win64_console.exe"
 $bt = "$ToolRoot\sdk\build-tools\36.1.0"
+$isWindows = $WindowsRelease -or $WindowsController
 $required = @($godot)
-if (-not $WindowsController) { $required += @($TestKey, "$bt\zipalign.exe", "$bt\apksigner.bat") }
+if (-not $isWindows) { $required += @($TestKey, "$bt\zipalign.exe", "$bt\apksigner.bat") }
 foreach ($path in $required) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing $path" }
 }
-$preset = Get-Content -Raw -LiteralPath "$PSScriptRoot\export_presets.cfg"
-if ($preset -notmatch '(?m)^version/name="([a-zA-Z0-9.-]+)"') { throw 'Missing Android version' }
+$presetText = Get-Content -Raw -LiteralPath "$PSScriptRoot\export_presets.cfg"
+if ($presetText -notmatch '(?m)^version/name="([a-zA-Z0-9.-]+)"') { throw 'Missing Android version' }
 $version = $Matches[1]
 $stageName = "build-$([guid]::NewGuid().ToString('N'))"
 $work = (New-Item -ItemType Directory -Path (Join-Path $ToolRoot $stageName)).FullName
 $project = "$work\project"
-Write-Host "Staging at $work"
-& robocopy "$repo\godot" $project /E /XJ /R:1 /W:1 /NP /NFL /NDL /NJH /NJS /XD .godot .mimosa .v2c tools docs /XF export_presets.cfg
+Write-Host "Staging v$version at $work"
+& robocopy "$repo\godot" $project /E /XJ /R:1 /W:1 /NP /NFL /NDL /NJH /NJS /XD .godot .mimosa .v2c tools docs /XF export_presets.cfg | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "Copy failed ($LASTEXITCODE)" }
+
 $cfg = Get-Content -Raw -Encoding utf8 -LiteralPath "$repo\godot\project.godot"
 $cfg = $cfg -replace '(?m)^config/version="[^"]+"', ('config/version="' + $version + '"')
-if ($WindowsController) {
-    $preset = Get-Content -Raw -Encoding utf8 -LiteralPath "$repo\godot\export_presets.cfg"
-    $preset = $preset.Replace('custom_features=""', 'custom_features="controller_test"').Replace('debug/export_console_wrapper=true','debug/export_console_wrapper=false')
-    $preset = $preset.Replace('include_filter="*.bin"', 'include_filter="*.bin,*.json"')
-    $preset = $preset -replace '(?m)^export_path="[^"]+"', 'export_path=""'
-    $preset | Set-Content -NoNewline -Encoding utf8 -LiteralPath "$project\export_presets.cfg"
+if ($isWindows) {
+    $winPreset = Get-Content -Raw -Encoding utf8 -LiteralPath "$repo\godot\export_presets.cfg"
+    if ($WindowsController) {
+        $winPreset = $winPreset.Replace('custom_features=""', 'custom_features="controller_test"')
+    }
+    $winPreset = $winPreset.Replace('debug/export_console_wrapper=true', 'debug/export_console_wrapper=false')
+    if ($winPreset -notmatch 'include_filter="[^"]*\.json') {
+        $winPreset = $winPreset.Replace('include_filter="*.bin"', 'include_filter="*.bin,*.json"')
+    }
+    $winPreset = $winPreset -replace '(?m)^export_path="[^"]+"', 'export_path=""'
+    Write-Utf8NoBom "$project\export_presets.cfg" $winPreset
 } else {
     Copy-Item -Path "$PSScriptRoot\*.svg","$PSScriptRoot\export_presets.cfg" -Destination $project
     $cfg = $cfg.Replace('[application]', "[application]`nconfig/quit_on_go_back=false`nconfig/icon=`"res://android_icon.svg`"").Replace('window/size/mode=2', "window/size/mode=3`nwindow/handheld/orientation=4")
-    $cfg=$cfg.Replace('[input]', "[input_devices]`npointing/emulate_mouse_from_touch=true`n`n[input]")
-    $cfg=$cfg.Replace('[rendering]', "[rendering]`ntextures/vram_compression/import_etc2_astc=true")
+    $cfg = $cfg.Replace('[input]', "[input_devices]`npointing/emulate_mouse_from_touch=true`n`n[input]")
+    $cfg = $cfg.Replace('[rendering]', "[rendering]`ntextures/vram_compression/import_etc2_astc=true")
     $cfg = $cfg -replace '(?m)^(ShotRunner|VerifyRunner)=.*\r?\n',''
     $cfg = $cfg.Replace('boot_splash/show_image=false', "boot_splash/show_image=true`nboot_splash/fullsize=true`nboot_splash/bg_color=Color(0.055, 0.085, 0.115, 1)`nboot_splash/image=`"res://assets/ui/pic/bg_title.png`"")
 }
@@ -45,40 +74,65 @@ if ($WindowsController) {
 function Invoke-ProjectStep([string] $step, [string[]] $arguments) {
     $log = "$work\$step.log"
     Write-Host "Running $step"
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     & $godot --headless --path $project @arguments *> $log
     $result = $LASTEXITCODE
-    $errors = Select-String -LiteralPath $log -Pattern 'SCRIPT ERROR:|^ERROR:'
+    $ErrorActionPreference = $prev
+    $errors = Select-String -LiteralPath $log -CaseSensitive -Pattern 'SCRIPT ERROR:|^ERROR:'
     if ($result -ne 0 -or $errors) {
         $errors | Select-Object -First 8 | Out-Host
-        throw "$step failed. See $log"
+        throw "$step failed (exit=$result). See $log"
     }
 }
 
-# Keep even headless test saves separate from Windows playthroughs.
+# Keep headless test saves separate from real playthroughs.
 $configFile = "$project\project.godot"
 $testConfig = $cfg.Replace('[application]', "[application]`nconfig/use_custom_user_dir=true`nconfig/custom_user_dir_name=`"ZMJH_AndroidLayoutTests`"")
-$testConfig | Set-Content -NoNewline -LiteralPath $configFile -Encoding utf8
+Write-Utf8NoBom $configFile $testConfig
 Invoke-ProjectStep 'import' @('--import')
-foreach ($mode in 'Desktop','Android') {
-    $options = @('--quit-after','500','--script',"$PSScriptRoot\check_layout.gd")
-    if ($mode -eq 'Desktop') { $options += @('--','--desktop') }
-    Invoke-ProjectStep $mode $options
-    $summary = Select-String -LiteralPath "$work\$mode.log" -Pattern "$mode layout: [0-9]+ screens, 0 failures"
-    if (-not $summary) { throw "No successful layout report for $mode" }
-    Write-Host $summary.Line
-    $device = if ($mode -eq 'Desktop') { '--desktop' } else { '--mobile' }
-    Invoke-ProjectStep "Input-$mode" @('--fixed-fps','60','--quit-after','750','--script',"$PSScriptRoot\check_input.gd",'--',$device)
-    $report = Select-String -LiteralPath "$work\Input-$mode.log" -Pattern 'Controller checks [0-9]+, failures 0'
-    if (-not $report) { throw "No successful input report for $mode" }
-    Write-Host $report.Line
-    Invoke-ProjectStep "Map-$mode" @('--fixed-fps','60','--quit-after','1500','--script',"$PSScriptRoot\check_map.gd",'--',$device)
-    $report = Select-String -LiteralPath "$work\Map-$mode.log" -Pattern 'Map checks [0-9]+, failures 0'
-    if (-not $report) { throw "No successful map report for $mode" }
-    Write-Host $report.Line
+if (-not $SkipTests) {
+    foreach ($mode in 'Desktop','Android') {
+        $options = @('--quit-after','500','--script',"$PSScriptRoot\check_layout.gd")
+        if ($mode -eq 'Desktop') { $options += @('--','--desktop') }
+        Invoke-ProjectStep $mode $options
+        $summary = Select-String -LiteralPath "$work\$mode.log" -Pattern "$mode layout: [0-9]+ screens, 0 failures"
+        if (-not $summary) { throw "No successful layout report for $mode" }
+        Write-Host $summary.Line
+        $device = if ($mode -eq 'Desktop') { '--desktop' } else { '--mobile' }
+        Invoke-ProjectStep "Input-$mode" @('--fixed-fps','60','--quit-after','750','--script',"$PSScriptRoot\check_input.gd",'--',$device)
+        $report = Select-String -LiteralPath "$work\Input-$mode.log" -Pattern 'Controller checks [0-9]+, failures 0'
+        if (-not $report) { throw "No successful input report for $mode" }
+        Write-Host $report.Line
+        Invoke-ProjectStep "Map-$mode" @('--fixed-fps','60','--quit-after','1500','--script',"$PSScriptRoot\check_map.gd",'--',$device)
+        $report = Select-String -LiteralPath "$work\Map-$mode.log" -Pattern 'Map checks [0-9]+, failures 0'
+        if (-not $report) { throw "No successful map report for $mode" }
+        Write-Host $report.Line
+    }
 }
-if ($WindowsController) {
+
+if ($WindowsRelease) {
+    # Standard release build: default user data dir (compatible with v1.1.4 saves).
+    Write-Utf8NoBom $configFile $cfg
+    $dir = (New-Item -ItemType Directory -Force -Path "$repo\build").FullName
+    $exePath = "$dir\逐梦江湖行-重制版.exe"
+    $pckPath = "$dir\逐梦江湖行-重制版.pck"
+    Invoke-ProjectStep 'export' @('--export-release','Windows x86_64',$exePath)
+    $guide = "$dir\操作说明-$version.txt"
+    Copy-Item -LiteralPath "$PSScriptRoot\controls.txt" -Destination $guide
+    $files = @($exePath, $pckPath, $guide)
+    foreach ($f in $files) {
+        if ((Get-Item -LiteralPath $f).Length -le 0) { throw "Empty file $f" }
+    }
+    $name = "zmjh-v$version-win64"
+    $zip = "$dir\$name.zip"
+    New-Utf8Zip $zip $files
+    $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+    Write-Utf8NoBom "$zip.sha256" ("$hash  $name.zip`n")
+    Write-Host "Created $zip ($hash)"
+} elseif ($WindowsController) {
     $cfg = $cfg.Replace('[application]', "[application]`nconfig/use_custom_user_dir=true`nconfig/custom_user_dir_name=`"ZMJH-Controller-Test`"")
-    $cfg | Set-Content -NoNewline -LiteralPath $configFile -Encoding utf8
+    Write-Utf8NoBom $configFile $cfg
     $dir = (New-Item -ItemType Directory -Force -Path "$repo\build\windows-controller").FullName
     $name = "zmjh-v$version-win64"
     Invoke-ProjectStep 'export' @('--export-release','Windows x86_64',"$dir\$name.exe")
@@ -89,12 +143,12 @@ if ($WindowsController) {
         if ((Get-Item -LiteralPath $f).Length -le 0) { throw "Empty file $f" }
     }
     $zip = "$repo\build\$name.zip"
-    Compress-Archive -LiteralPath $files -CompressionLevel Optimal -DestinationPath $zip -Force
-    $hash = (Get-FileHash -LiteralPath $zip).Hash
-    "$hash  $name.zip" | Set-Content -Encoding ascii -LiteralPath "$zip.sha256"
+    New-Utf8Zip $zip $files
+    $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+    Write-Utf8NoBom "$zip.sha256" ("$hash  $name.zip`n")
     Write-Host "Created $zip ($hash)"
 } else {
-    $cfg | Set-Content -NoNewline -LiteralPath $configFile -Encoding utf8
+    Write-Utf8NoBom $configFile $cfg
     Invoke-ProjectStep 'export' @('--export-release','Android ARM64',"$work\unsigned.apk")
     & "$bt\zipalign.exe" -P 16 -f 4 "$work\unsigned.apk" "$work\aligned.apk"
     if ($LASTEXITCODE) { throw 'zipalign failed' }
@@ -111,15 +165,16 @@ if ($WindowsController) {
     $apk = Join-Path $outDir $filename
     Copy-Item -LiteralPath "$work\test.apk" -Destination $apk
     $hash = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash
-    if ($hash -ne (Get-FileHash -LiteralPath "$work\test.apk").Hash) { throw 'APK copy mismatch' }
-    "$hash  $filename" | Set-Content -Encoding ascii -LiteralPath "$apk.sha256"
+    if ($hash -ne (Get-FileHash -LiteralPath "$work\test.apk" -Algorithm SHA256).Hash) { throw 'APK copy mismatch' }
+    Write-Utf8NoBom "$apk.sha256" ("$hash  $filename`n")
     Write-Host "Verified $apk ($hash)"
     Copy-Item -LiteralPath "$PSScriptRoot\controls.txt" -Destination "$outDir\操作说明-$version.txt"
 }
+
 # Only remove this run's disposable copy. Keep logs for diagnostics.
 if ((Split-Path -Parent $work) -eq $ToolRoot -and (Split-Path -Leaf $work) -eq $stageName) {
-    if (-not $WindowsController) {
-        Remove-Item -LiteralPath "$work\unsigned.apk","$work\aligned.apk","$work\test.apk"
+    if (-not $isWindows) {
+        Remove-Item -LiteralPath "$work\unsigned.apk","$work\aligned.apk","$work\test.apk" -ErrorAction SilentlyContinue
     }
     if ((Resolve-Path -LiteralPath $project).Path -eq "$work\project") {
         Remove-Item -LiteralPath $project -Recurse -Force

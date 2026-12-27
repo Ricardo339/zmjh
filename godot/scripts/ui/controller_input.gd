@@ -27,7 +27,7 @@ var _wheel_time := 0.0
 var _dispatching := false
 
 func _ready() -> void:
-	layer = 105
+	layer = 115
 	# PopupMenu、确认框等子窗口在场景之前收到事件，需补齐它们使用的内建动作。
 	for action: StringName in [&"ui_accept", &"ui_cancel"]:
 		var binding := InputEventJoypadButton.new()
@@ -112,12 +112,20 @@ func _input(event: InputEvent) -> void:
 		if pad_active and (event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey or (event is InputEventMouseMotion and event.relative.length() > 2)):
 			_reset()
 		return
-	get_viewport().set_input_as_handled()
 	if _device != event.device:
-		if event is InputEventJoypadMotion and absf(event.axis_value) < 0.45:
-			return
+		if event is InputEventJoypadMotion:
+			var ax: int = event.axis
+			if ax in [JOY_AXIS_TRIGGER_LEFT, JOY_AXIS_TRIGGER_RIGHT]:
+				if event.axis_value < 0.55:
+					return
+			elif ax in [JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y, JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y]:
+				if absf(event.axis_value) < 0.45:
+					return
+			else:
+				return
 		_reset()
 		_device = event.device
+	get_viewport().set_input_as_handled()
 	pad_active = true
 	if event is InputEventJoypadMotion:
 		match event.axis:
@@ -222,6 +230,14 @@ func _update_direction(new_dpad_press := false) -> void:
 		return
 	_repeat = REPEAT_RATE if _dir == next else REPEAT_DELAY
 	_dir = next
+	var overlay := _root_overlay()
+	if is_instance_valid(overlay):
+		if overlay is RogueSelectionPanel:
+			_focus = null
+			_key(ARROWS[next])
+		else:
+			_navigate(overlay, next)
+		return
 	var battle = get_parent().active_battle_scene
 	if is_instance_valid(battle):
 		if battle.pad_grid_active() or battle._replay_playback:
@@ -242,8 +258,24 @@ func _update_direction(new_dpad_press := false) -> void:
 	else:
 		_navigate(scope, next)
 
+func _root_overlay() -> Control:
+	var tree := get_tree()
+	if tree == null or tree.root == null:
+		return null
+	var rogue_layer := tree.root.get_node_or_null("RogueSelectionLayer")
+	if rogue_layer != null and is_instance_valid(rogue_layer) and not rogue_layer.is_queued_for_deletion():
+		var rp := rogue_layer.get_node_or_null("RogueSelectionPanel") as Control
+		if rp != null and is_instance_valid(rp) and rp.is_visible_in_tree():
+			return rp
+	var game := get_parent()
+	if game != null and game.has_method("is_cheat_panel_open") and game.is_cheat_panel_open():
+		var cp: Control = game.get("_cheat_panel") as Control
+		if cp != null and is_instance_valid(cp) and cp.is_visible_in_tree():
+			return cp
+	return null
+
 func _on_map(scene: Node) -> bool:
-	return scene != null and scene.has_method("pad_exploring") and scene.pad_exploring() and not is_instance_valid(get_parent().active_battle_scene)
+	return _root_overlay() == null and scene != null and scene.has_method("pad_exploring") and scene.pad_exploring() and not is_instance_valid(get_parent().active_battle_scene)
 
 func _button(btn: int) -> void:
 	var scene := get_tree().current_scene
@@ -253,6 +285,20 @@ func _button(btn: int) -> void:
 		_click(_cursor)
 		return
 	_pointer = false
+	var overlay := _root_overlay()
+	if is_instance_valid(overlay):
+		if overlay is RogueSelectionPanel:
+			if btn == JOY_BUTTON_A:
+				_key(KEY_ENTER)
+			return
+		if btn == JOY_BUTTON_B:
+			_focus = null
+			_key(KEY_ESCAPE)
+		elif btn == JOY_BUTTON_A:
+			_activate(overlay)
+		elif btn in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]:
+			_cycle(overlay, 1 if btn == JOY_BUTTON_RIGHT_SHOULDER else -1)
+		return
 	var battle = get_parent().active_battle_scene
 	if is_instance_valid(battle):
 		if battle.pad_button(btn):
@@ -320,7 +366,7 @@ func _buttons(scope: Node) -> Array[Control]:
 	if not is_instance_valid(scope):
 		return out
 	for node in scope.find_children("*", "Control", true, false):
-		if not ((node is BaseButton and not node.disabled) or node is HSlider or node is LineEdit):
+		if not ((node is BaseButton and not node.disabled) or node is HSlider or node is SpinBox or node is LineEdit):
 			continue
 		if node.is_queued_for_deletion() or not node.is_visible_in_tree() or node.size.x <= 0 or node.size.y <= 0:
 			continue
@@ -354,8 +400,8 @@ func _navigate(scope: Node, dir: int) -> void:
 	if not is_instance_valid(_focus) or not _focus in buttons:
 		_select(_initial(scope, buttons))
 		return
-	if _focus is HSlider and dir in [1, 3]:
-		_focus.value += (1 if dir == 1 else -1) * _focus.step
+	if (_focus is HSlider or _focus is SpinBox) and dir in [1, 3]:
+		_focus.value = clampf(_focus.value + (1.0 if dir == 1 else -1.0) * _focus.step, _focus.min_value, _focus.max_value)
 		return
 	var start := _focus.get_global_rect().get_center()
 	var aim: Vector2 = STEPS[dir]

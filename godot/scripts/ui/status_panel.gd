@@ -2525,8 +2525,8 @@ func _build_inline_attr_detail_card(parent: VBoxContainer, pid: int, h: Dictiona
 	rtl.bbcode_enabled = true
 	rtl.fit_content = true
 	rtl.scroll_active = false
-	rtl.selection_enabled = false
-	rtl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rtl.selection_enabled = not MobileUI.active
+	rtl.mouse_filter = Control.MOUSE_FILTER_IGNORE if MobileUI.active else Control.MOUSE_FILTER_PASS
 	rtl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rtl.add_theme_color_override("default_color", UITheme.SW_INK)
 	rtl.add_theme_font_size_override("normal_font_size", 18)

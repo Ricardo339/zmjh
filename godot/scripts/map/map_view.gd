@@ -341,13 +341,12 @@ func cell_anchor(x: int, y: int) -> Vector2:
 		(x - y) * half_w + data.size * half_w,
 		(x + y) * half_h + data.cell_h) * S
 
-## 子图锚点在地砖底端。点选和落点标记用菱形中心，人物和行船仍按原锚点定位。
+## 大地图与子图地砖锚点均在底端。点选和落点标记用菱形中心，人物和行船仍按原锚点定位。
 func ground_center(cell: Vector2i) -> Vector2:
-	var anchor := cell_anchor(cell.x, cell.y)
-	return anchor - Vector2(0, data.cell_h * S * 0.5) if data.is_submap else anchor
+	return cell_anchor(cell.x, cell.y) - Vector2(0, data.cell_h * S * 0.5)
 
 func ground_cell(point: Vector2) -> Vector2i:
-	return world_to_cell(point + Vector2(0, data.cell_h * S * 0.5) if data.is_submap else point)
+	return world_to_cell(point + Vector2(0, data.cell_h * S * 0.5))
 
 ## 世界坐标反推最近锚点。
 func world_to_cell(world_pos: Vector2) -> Vector2i:
@@ -695,7 +694,13 @@ func _opaque_at(tex: Texture2D, pixel: Vector2i) -> bool:
 			mask.create_from_image_alpha(image, 0.1)
 		_alpha_masks[tex] = mask
 	var alpha: BitMap = _alpha_masks[tex]
-	return alpha == null or alpha.get_bitv(pixel)
+	if alpha == null:
+		return true
+	var sz := alpha.get_size()
+	if sz.x <= 0 or sz.y <= 0:
+		return false
+	var clamped := Vector2i(clampi(pixel.x, 0, sz.x - 1), clampi(pixel.y, 0, sz.y - 1))
+	return alpha.get_bitv(clamped)
 
 func active_sprite_at(point: Vector2) -> Dictionary:
 	if not _pick_bounds.has_point(point):
@@ -703,7 +708,7 @@ func active_sprite_at(point: Vector2) -> Dictionary:
 	for i in range(_pick_stack.size() - 1, -1, -1):
 		var it := _pick_stack[i]
 		var dest: Rect2 = it.dest
-		if not dest.has_point(point):
+		if dest.size.x <= 0.0 or dest.size.y <= 0.0 or not dest.has_point(point):
 			continue
 		var region: Rect2 = it.region
 		var src := region.position + (point - dest.position) / dest.size * region.size

@@ -3565,6 +3565,9 @@ func _ai_act(u: Dictionary) -> void:
 			_start_move_anim(acting_u, path, func() -> void:
 				if _over or not bool(acting_u.get("alive", false)):
 					return
+				_sync_map_gates()
+				if _handover_cancelled_ai_move(acting_u, true):
+					return
 				_execute_ai_attack_cell(acting_u, tgt_cell))
 			return
 		_execute_ai_attack_cell(u, best_target_cell)
@@ -3581,13 +3584,42 @@ func _ai_reposition(u: Dictionary, flee: bool, item_id: String = "") -> void:
 			path = _reconstruct_move_path(u.cell, cell)
 		else:
 			path = ClassicAI.approach_path(self, u, _move_range_of(u))
+	var moved_by_ai := not path.is_empty()
 	_start_move_anim(u, path, func() -> void:
 		if _over or not bool(u.get("alive", false)):
+			return
+		if moved_by_ai:
+			_sync_map_gates()
+		if _handover_cancelled_ai_move(u, moved_by_ai):
 			return
 		if item_id != "":
 			_ai_use_battle_pill(u, item_id)
 		else:
 			_do_rest())
+
+## 自动战斗移动期间被玩家取消自动：落步后不继续 AI 出招/服丹/休息，立即移交本回合手动控制。
+func _handover_cancelled_ai_move(u: Dictionary, did_move: bool) -> bool:
+	if _replay_playback or not is_same(u, _actor) or String(u.get("team", "")) != "ally" or _is_ai_controlled(u):
+		return false
+	if did_move:
+		_actor_moved = true
+		Rules.clear_konghe(u, units)
+	_clear_kfzs_state(u)
+	_enemy_delay = 0.0
+	_mode = "idle"
+	_move_cells.clear()
+	_attack_cells.clear()
+	_aoe_cells.clear()
+	_clear_command_state()
+	_clear_anqi_state()
+	_close_skill_menu()
+	_close_item_menu()
+	_close_tactics_menu()
+	_close_yungong_menu()
+	_open_menu()
+	if _status_label != null:
+		_status_label.text = "已关闭自动战斗，%s 到达 (%d, %d)，请手动继续操作" % [String(u.get("name", "")), u.cell.x, u.cell.y]
+	return true
 
 ## 评估单位 u 在 from_cell 使用当前已选武功的最佳落点与期望收益
 func _eval_ai_cast(u: Dictionary, from_cell: Vector2i) -> Dictionary:
@@ -7758,11 +7790,13 @@ func _finish_actor(reset_gauge: float) -> void:
 			_zyhb_actor = {}
 			_actor["zyhb"] = 0
 			_actor.erase("_zyhb_second")
+			_refresh_auto_buttons()
 		else:
 			_zyhb_state = 0
 			_zyhb_actor = {}
 			_actor["zyhb"] = 0
 			_actor.erase("_zyhb_second")
+			_refresh_auto_buttons()
 	# 161058–161143。空智只能手动使用剩余步数，结束移动时不能再次触发。
 	if _take_yin_move(reset_gauge):
 		return
@@ -8049,6 +8083,7 @@ func _begin_zyhb_second_action() -> void:
 	_close_item_menu()
 	_close_tactics_menu()
 	_close_yungong_menu()
+	_refresh_auto_buttons()
 	if String(u.get("team", "")) == "ally" and not _is_ai_controlled(u):
 		_open_menu()
 		if _status_label != null:
@@ -12115,6 +12150,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if is_instance_valid(_cast_report) and _cast_report.visible:
 		get_viewport().set_input_as_handled()
 		return
+	if is_instance_valid(_dunjia_dialog):
+		return
 	if _pre_huanhua_open:
 		return
 	if _handle_preformation_input(event):
@@ -12151,10 +12188,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			if ek.keycode == KEY_ENTER or ek.keycode == KEY_KP_ENTER or ek.keycode == KEY_SPACE:
 				_confirm_prep()
 			return
-		if not _move_anim.is_empty() or _action_lock_t > 0.0 or _mode == "acting":
-			return
 		if ek.keycode == KEY_O:
 			_toggle_global_auto()
+			get_viewport().set_input_as_handled()
+			return
+		if not _move_anim.is_empty() or _action_lock_t > 0.0 or _mode == "acting":
 			return
 		if _mode == "view":
 			var vstep := Vector2i.ZERO
@@ -12286,7 +12324,7 @@ func _unhandled_input(event: InputEvent) -> void:
 						get_viewport().set_input_as_handled()
 						return
 	if event.is_action_pressed("ui_cancel"):
-		if (MobileUI.active or Game.controls.pad_active) and _item_panel != null and _item_panel.visible:
+		if _item_panel != null and _item_panel.visible:
 			_close_item_menu()
 			return
 		if _aqing_move_pending and _mode == "move":
@@ -12413,6 +12451,11 @@ func _confirm_move_to_cell(cell: Vector2i) -> void:
 		if _replay_playback:
 			_replay_step_delay = 0.22
 			_status_label.text = "回放中 · %s 到达 (%d, %d)" % [moving_u.name, cell.x, cell.y]
+		elif _is_ai_controlled(moving_u):
+			_menu_open = false
+			_close_menu()
+			_enemy_delay = AI_ACT_DELAY
+			_status_label.text = "自动战斗接管：%s 到达 (%d, %d)…" % [moving_u.name, cell.x, cell.y]
 		else:
 			_open_menu()
 			_status_label.text = "%s 到达 (%d, %d)，可继续攻击 / 等待 / 休息 / 防御" % [moving_u.name, cell.x, cell.y])
@@ -13765,6 +13808,7 @@ func _build_ui() -> void:
 	_auto_toggle_btn.text = "自动战斗：关 [O]"
 	_auto_toggle_btn.position = Vector2(24, 52)
 	_auto_toggle_btn.custom_minimum_size = Vector2(156, 36)
+	_auto_toggle_btn.focus_mode = Control.FOCUS_NONE
 	_auto_toggle_btn.add_theme_font_size_override("font_size", 14)
 	_auto_toggle_btn.pressed.connect(_toggle_global_auto)
 	_ui_root.add_child(_auto_toggle_btn)
@@ -14350,11 +14394,13 @@ func _build_ui() -> void:
 			list.child_entered_tree.connect(_touch_list_row)
 
 func pad_grid_active() -> bool:
-	if _over or _prep_open or _formation_offer_open or _pre_huanhua_open or _talent_popup.visible or _cast_report.visible:
+	if _over or _prep_open or _formation_offer_open or _pre_huanhua_open or (is_instance_valid(_talent_popup) and _talent_popup.visible) or (is_instance_valid(_cast_report) and _cast_report.visible) or is_instance_valid(_dunjia_dialog):
 		return false
 	return _formation_active or not _nzqk_control.is_empty() or not _counter_control.is_empty() or _mode in ["move", "attack", "view"] or _is_command_mode()
 
 func pad_panel() -> Control:
+	if _formation_offer_open or _pre_huanhua_open or (is_instance_valid(_cast_report) and _cast_report.visible) or is_instance_valid(_dunjia_dialog):
+		return null
 	for panel in [_talent_popup, _result_panel, _prep_panel, _item_panel, _tactics_panel, _yungong_panel, _menu_panel]:
 		if is_instance_valid(panel) and panel.is_visible_in_tree():
 			return panel
@@ -14375,7 +14421,7 @@ func pad_button(btn: int) -> bool:
 		elif btn == JOY_BUTTON_B:
 			pad_key(KEY_ESCAPE)
 		return true
-	if _talent_popup.visible or _over or _formation_offer_open or _pre_huanhua_open or _cast_report.visible:
+	if (is_instance_valid(_talent_popup) and _talent_popup.visible) or _over or _formation_offer_open or _pre_huanhua_open or (is_instance_valid(_cast_report) and _cast_report.visible) or is_instance_valid(_dunjia_dialog):
 		return false
 	if btn == JOY_BUTTON_START:
 		if _prep_open:
@@ -14476,9 +14522,9 @@ func _refresh_action_buttons() -> void:
 	if _item_btn != null:
 		_item_btn.disabled = zyhb_second
 	if _menu_auto_btn != null:
-		_menu_auto_btn.disabled = zyhb_second
+		_menu_auto_btn.disabled = zyhb_second and not _global_auto
 	if _auto_toggle_btn != null:
-		_auto_toggle_btn.disabled = zyhb_second
+		_auto_toggle_btn.disabled = zyhb_second and not _global_auto
 	if _tgrts_btn != null:
 		var tcmd: Dictionary = Rules.tgrts_command(_actor, _tgrts_base())
 		# 体力、内力和场上目标由各指令独立判断，真心、共赴和慧心不要求体力 21。
@@ -14508,13 +14554,16 @@ func _close_menu() -> void:
 	_menu_panel.visible = false
 
 func _refresh_auto_buttons() -> void:
+	var disable_auto_btn := _zyhb_state == 2 and not _global_auto
 	if _auto_toggle_btn != null:
 		_auto_toggle_btn.text = "自动战斗：开 [O]" if _global_auto else "自动战斗：关 [O]"
 		if MobileUI.active:
 			_auto_toggle_btn.text = "自动战斗：开" if _global_auto else "自动战斗：关"
+		_auto_toggle_btn.disabled = disable_auto_btn
 		UITheme.style_sw_button(_auto_toggle_btn, "cinnabar" if _global_auto else "normal", 14, 6)
 	if _menu_auto_btn != null:
 		_menu_auto_btn.text = "自动:开[O]" if _global_auto else "自动[O]"
+		_menu_auto_btn.disabled = disable_auto_btn
 		UITheme.style_sw_button(_menu_auto_btn, "cinnabar" if _global_auto else "normal", 10, 6)
 
 func _refresh_speed_button() -> void:
@@ -14581,29 +14630,67 @@ func _toggle_anim_speed() -> void:
 		_status_label.text = "战斗演出节奏已切换为 %s" % ("1.5× 轻快" if _anim_speed_mult > 1.25 else "1× 舒缓")
 
 func _toggle_global_auto() -> void:
+	if _over or _replay_playback:
+		return
 	for u in units:
-		if bool(u.get("alive",false)) and int(u.get("pmzt",0)) > 0: return
-	if _zyhb_state == 2:
+		if bool(u.get("alive", false)) and int(u.get("pmzt", 0)) > 0:
+			return
+	if _zyhb_state == 2 and not _global_auto:
 		return
 	_global_auto = not _global_auto
 	_replay_record_event("set_auto", {"value": _global_auto}, true)
 	_refresh_auto_buttons()
+	_release_ui_focus()
+	var can_act_now := (not _prep_open
+		and not _formation_offer_open and not _formation_active and not _pre_huanhua_open
+		and not is_instance_valid(_dunjia_dialog)
+		and _move_anim.is_empty() and _action_lock_t <= 0.0 and _mode != "acting"
+		and _counter_control.is_empty() and _nzqk_control.is_empty() and not _aqing_move_pending)
 	if _global_auto:
-		if not _actor.is_empty() and String(_actor.get("team", "")) == "ally" and _is_ai_controlled(_actor) and _move_anim.is_empty():
+		if can_act_now and not _actor.is_empty() and String(_actor.get("team", "")) == "ally" and _is_ai_controlled(_actor):
+			_clear_kfzs_state(_actor)
 			_mode = "idle"
 			_move_cells.clear()
 			_attack_cells.clear()
 			_aoe_cells.clear()
+			_clear_command_state()
+			_clear_anqi_state()
 			_menu_open = false
 			_close_menu()
 			_close_skill_menu()
 			_close_item_menu()
+			_close_tactics_menu()
+			_close_yungong_menu()
 			_enemy_delay = AI_ACT_DELAY
 			if _status_label != null:
 				_status_label.text = "已开启自动战斗，%s 即将自动行动…" % String(_actor.get("name", ""))
+		elif _status_label != null:
+			_status_label.text = "已开启自动战斗，当前动作结束后自动接管"
 	else:
-		if _status_label != null:
-			_status_label.text = "已关闭自动战斗，下回合恢复手动操作（临时助战 NPC 仍由 AI 控制）"
+		if can_act_now and not _actor.is_empty() and String(_actor.get("team", "")) == "ally" and not _is_ai_controlled(_actor):
+			_clear_kfzs_state(_actor)
+			_enemy_delay = 0.0
+			_mode = "idle"
+			_move_cells.clear()
+			_attack_cells.clear()
+			_aoe_cells.clear()
+			_clear_command_state()
+			_clear_anqi_state()
+			_close_skill_menu()
+			_close_item_menu()
+			_close_tactics_menu()
+			_close_yungong_menu()
+			_open_menu()
+			if _status_label != null:
+				if _zyhb_state == 2:
+					_status_label.text = "已关闭自动战斗，已切回 %s 左右互搏·再动手动操作" % String(_actor.get("name", ""))
+				else:
+					_status_label.text = "已关闭自动战斗，已切回 %s 手动操作" % String(_actor.get("name", ""))
+		elif not _move_anim.is_empty() and is_same(_move_anim.get("unit", {}), _actor) and String(_actor.get("team", "")) == "ally" and not _is_ai_controlled(_actor):
+			if _status_label != null:
+				_status_label.text = "已关闭自动战斗，%s 移动结束后立即切回手动操作" % String(_actor.get("name", ""))
+		elif _status_label != null:
+			_status_label.text = "已关闭自动战斗，当前动作结束后恢复手动操作（临时助战 NPC 仍由 AI 控制）"
 
 func _pending_alloc_total() -> int:
 	var tot: int = 0

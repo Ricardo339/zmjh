@@ -186,8 +186,8 @@ func _ensure_ui() -> void:
 	_body_rtl.bbcode_enabled = true
 	_body_rtl.fit_content = true
 	_body_rtl.scroll_active = false
-	_body_rtl.selection_enabled = false
-	_body_rtl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_body_rtl.selection_enabled = not MobileUI.active
+	_body_rtl.mouse_filter = Control.MOUSE_FILTER_IGNORE if MobileUI.active else Control.MOUSE_FILTER_PASS
 	_body_rtl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_body_rtl.add_theme_color_override("default_color", UITheme.SW_INK)
 	_body_rtl.add_theme_font_size_override("normal_font_size", 18)

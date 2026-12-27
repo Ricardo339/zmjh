@@ -220,7 +220,10 @@ func _initialize() -> void:
 	for rtl in map.status_panel.find_children("*", "RichTextLabel", true, false):
 		if rtl.is_visible_in_tree() and rtl.fit_content and not rtl.scroll_active:
 			readable += 1
-			_check(not rtl.selection_enabled and rtl.mouse_filter == Control.MOUSE_FILTER_IGNORE, "text passes scroll")
+			if ui.active:
+				_check(not rtl.selection_enabled and rtl.mouse_filter == Control.MOUSE_FILTER_IGNORE, "text passes scroll")
+			else:
+				_check(rtl.selection_enabled and rtl.mouse_filter == Control.MOUSE_FILTER_PASS, "text passes scroll")
 	_check(readable >= 1, "attribute text rendered")
 	_tap(JOY_BUTTON_B)
 	await _wait()
@@ -268,7 +271,7 @@ func _initialize() -> void:
 	var target := start + Vector2i(2, -1)
 	_check(map._try_step(1, Vector2i.RIGHT), "begin first step")
 	map._update_walk(0.02)
-	var hit: Vector2 = mv.get_global_transform_with_canvas() * mv.cell_anchor(target.x, target.y)
+	var hit: Vector2 = mv.get_global_transform_with_canvas() * mv.ground_center(target)
 	map._request_path_at(hit)
 	_check(map._path.size() == 2 and map._path.back() == target and map._path[0] != first, "replan from in-flight destination")
 	await _wait(65)

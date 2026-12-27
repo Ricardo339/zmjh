@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="逐梦江湖行·重制版"
-config/version="0.1.0-m1"
+config/version="1.2.1"
 run/main_scene="res://scenes/main_menu.tscn"
 config/features=PackedStringArray("4.8")
 boot_splash/show_image=false

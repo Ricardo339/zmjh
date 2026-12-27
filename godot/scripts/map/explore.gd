@@ -1332,6 +1332,13 @@ func _update_map_cursor() -> void:
 
 func _approach_event(cur: Vector2i, ev: Dictionary) -> void:
 	var target := Vector2i(ev.x, ev.y)
+	# 可踩踏且带经过触发（如方源异蛊光球）的事件格直接走到格上，避免停在邻格无法收取。
+	if map_view.can_walk(target.x, target.y) and int(ev.get("event3", 0)) > 0:
+		if target != cur:
+			_path = _compute_path(cur, target)
+			if _path.is_empty():
+				_flash_hint("无法到达该位置")
+		return
 	var stands := _walkable_neighbors(target)
 	if target != cur and not stands.has(cur):
 		_path = _route_to_any(cur, stands)
@@ -1363,6 +1370,10 @@ func _finish_click() -> void:
 	if ev.is_empty() or ev.slot != intent.slot or ev.event1 != intent.event1:
 		return
 	_face_toward_cell(cell, target)
+	var special: Dictionary = _gameplay.active_special_slot(Game.current_submap_id, cell, map_view.player_dir) if _gameplay != null else {}
+	if not special.is_empty():
+		_trigger_slot(special, 1)
+		return
 	if cell == target or _facing_active_event(cell, map_view.player_dir) == ev:
 		_trigger_slot(ev, 1)
 
@@ -1380,14 +1391,14 @@ func _request_path_at(view_pos: Vector2, activate: bool = true) -> void:
 		if not picked.is_empty():
 			_approach_event(cur, picked)
 			return
-	elif not sub and _marker_layer != null:
+	elif not sub and activate and _marker_layer != null:
 		var door_hit: Vector2i = _marker_layer.sign_at(view_pos)
 		if door_hit.x >= 0:
 			cell = door_hit
 	if not map_view.data.in_bounds(cell.x, cell.y):
 		_flash_hint("已到地图边缘")
 		return
-	if not sub:
+	if not sub and activate:
 		var info := _find_building_entrance(cell)
 		var kind := String(info.get("kind", "none"))
 		if kind == "locked":
@@ -1415,18 +1426,20 @@ func _request_path_at(view_pos: Vector2, activate: bool = true) -> void:
 			return
 	if cur == cell:
 		return
-	var on_event := sub and not _event_at(cell).is_empty()
-	if on_event or not map_view.can_walk(cell.x, cell.y):
+	var ev := _event_at(cell) if sub else {}
+	var on_event := not ev.is_empty()
+	if not map_view.can_walk(cell.x, cell.y):
+		# 不可通行但没有独立立绘的主动事件（例如地表/墙面机关或未命中装饰层时），点击后走近并自动互动。
+		if sub and activate and on_event and int(ev.get("current_pic", 0)) <= 0:
+			_approach_event(cur, ev)
+			return
 		var neighbors := _walkable_neighbors(cell)
 		if neighbors.has(cur):
 			if _step_active:
 				_pending_face = cell
 			else:
 				_face_toward_cell(cur, cell)
-				if on_event and activate and MobileUI.active and int(_event_at(cell).get("current_pic", 0)) <= 0:
-					_check_active_event()
-				else:
-					_update_facing_hint()
+				_update_facing_hint()
 			return
 		_path = _route_to_any(cur, neighbors)
 		if not _path.is_empty():
@@ -1559,7 +1572,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_request_path_at(event.position)
 	elif event is InputEventMouseMotion and _mouse_down and not MobileUI.active:
 		_mouse_down = (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
-		if _mouse_down and _drag_point.distance_to(event.position) >= 10.0:
+		var drag_threshold: float = 24.0 if (not _pending_click.is_empty() or not _pending_enter_scene.is_empty()) else 10.0
+		if _mouse_down and _drag_point.distance_to(event.position) >= drag_threshold:
 			_drag_point = event.position
 			_request_path_at(event.position, false)
 
@@ -1649,6 +1663,8 @@ func _open_save() -> void:
 		transport_panel.hide()
 	if event_panel != null and event_panel.visible:
 		event_panel.hide()
+	_cancel_route()
+	_mouse_down = false
 	var hud: Control = get_node_or_null("UILayer/HUD") as Control
 	if hud != null:
 		hud.visible = false
@@ -1676,6 +1692,8 @@ func _open_load() -> void:
 		transport_panel.hide()
 	if event_panel != null and event_panel.visible:
 		event_panel.hide()
+	_cancel_route()
+	_mouse_down = false
 	if save_load_panel != null:
 		save_load_panel.open("load")
 
@@ -2020,10 +2038,12 @@ func _refresh_key_hints() -> void:
 	if MobileUI.active:
 		if _hint_keys.get_child_count() == 0:
 			var tip := Label.new()
-			tip.add_theme_font_size_override("font_size", MobileUI.size_for(24, 19))
 			_hint_keys.add_child(tip)
 			_hint_optional_keys.hide()
-		_hint_keys.get_child(0).text = "摇杆移动 · 点地面寻路"
+		var tip_lbl := _hint_keys.get_child(0) as Label
+		if tip_lbl != null:
+			tip_lbl.add_theme_font_size_override("font_size", MobileUI.size_for(24, 19))
+			tip_lbl.text = "摇杆移动 · 点地面寻路"
 		return
 	_rebuild_key_hint_row(_hint_keys, SettingsPanelScript.exploration_keys())
 	_rebuild_key_hint_row(_hint_optional_keys, SettingsPanelScript.optional_keys())

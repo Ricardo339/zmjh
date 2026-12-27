@@ -85,6 +85,7 @@ func _draw() -> void:
 	# 2. 事件槽调试标记（F2 开关）
 	if not map_view.show_events:
 		return
+	var dbg_xf := map_view.get_global_transform_with_canvas()
 	for e in map_view.events:
 		var kind := MapView._event_kind(e)
 		if kind == "":
@@ -93,8 +94,7 @@ func _draw() -> void:
 		var y := int(e.get("y", 0))
 		if not map_view.data.in_bounds(x, y):
 			continue
-		var world := map_view.cell_anchor(x, y)
-		var center := world - cam_center + vp / 2.0
+		var center := dbg_xf * map_view.cell_anchor(x, y)
 		var r := 9.0
 		var pts := PackedVector2Array([
 			center + Vector2(0, -r), center + Vector2(r, 0),
@@ -109,6 +109,7 @@ func _draw_fangyuan_gu_orbs(cam_center: Vector2, vp: Vector2) -> void:
 		font = ThemeDB.fallback_font
 	var t := float(Time.get_ticks_msec()) * 0.004
 	var pulse := 0.78 + 0.22 * sin(t)
+	var orb_xf := map_view.get_global_transform_with_canvas()
 	for e in map_view.events:
 		if not (e is Dictionary) or not bool((e as Dictionary).get("fangyuan_gu", false)):
 			continue
@@ -116,8 +117,7 @@ func _draw_fangyuan_gu_orbs(cam_center: Vector2, vp: Vector2) -> void:
 		var y := int(e.get("y", 0))
 		if not map_view.data.in_bounds(x, y):
 			continue
-		var world := map_view.cell_anchor(x, y)
-		var center := world - cam_center + vp * 0.5 + Vector2(0, -18.0 - 4.0 * sin(t * 1.3))
+		var center := orb_xf * map_view.cell_anchor(x, y) + Vector2(0, -18.0 - 4.0 * sin(t * 1.3))
 		# 外层幽翠灵晕 + 核心青金蛊芒
 		draw_circle(center, 18.0 * pulse, Color(0.18, 0.76, 0.56, 0.22))
 		draw_circle(center, 11.0 * pulse, Color(0.32, 0.90, 0.68, 0.45))
