@@ -16,6 +16,7 @@ const SpecialRules := preload("res://scripts/battle/battle_special_rules.gd")
 const RogueSystemScript := preload("res://scripts/data/rogue_system.gd")
 const FangyuanSystemScript := preload("res://scripts/data/fangyuan_system.gd")
 const CheatSystemScript := preload("res://scripts/data/cheat_system.gd")
+const FxMap := preload("res://scripts/battle/battle_fx_map.gd")
 ## 李沅芷战前布阵（163971–164026、165417–165469、168379–168478）。
 class Preformation:
 	extends RefCounted
@@ -2972,13 +2973,24 @@ func _on_turn_tick_step() -> void:
 				_refresh_disarm_bonuses(ud)
 			Rules.drug_tick(ud)
 			_recalc_unit_speed(ud)
+			var tick_evs_v: Variant = tick_res.get("events", [])
+			if tick_evs_v is Array:
+				for tev_v in (tick_evs_v as Array):
+					var tev_s: String = String(tev_v)
+					var tev_eft: int = FxMap.tick_event_eft(tev_s)
+					if tev_eft >= 0:
+						_play_unit_eft(ud.cell, tev_eft, 0.86, -1.0, false)
+						if tev_s == "生死符":
+							_spawn_popup(ud.cell, "生死符", Color(0.62, 0.80, 1.0), 2, 20)
 			if bool(tick_res.get("lnbx_expired", false)):
 				var yf_hits: Array = Rules.apply_lnbx_expire(ud, units)
 				for yv in yf_hits:
 					if yv is Dictionary:
+						_play_unit_eft((yv as Dictionary).cell, 80, 0.86, -1.0, false)
 						_spawn_popup((yv as Dictionary).cell, "玉蜂乱舞", Color(0.94, 0.74, 0.32), 2, 20)
 			if bool(tick_res.get("huisuo_expired", false)):
 				ud["atb"] = 999.0
+				_play_unit_eft(ud.cell, 93, 0.88, -1.0, false)
 				_spawn_popup(ud.cell, "时光回溯", Color(0.74, 0.74, 1.0), 2, 22)
 			if bool(tick_res.get("asfsx_expired", false)):
 				var af_cells_v: Variant = ud.get("asffw_cells", [])
@@ -3937,6 +3949,7 @@ func _do_wait() -> void:
 		_recalc_unit_speed(_actor)
 	else:
 		_spawn_popup(_actor.cell, "等待", Color(0.72, 0.82, 0.92), 0, 20)
+	_play_unit_eft(_actor.cell, 72, 0.86, -1.0, true)
 	_status_label.text = "%s %s（行动结束集气 +400）" % [_actor.name, wait_txt]
 	_finish_actor(maxf(0.0, float(_actor.atb) - ATB_MAX) + 400.0)
 
@@ -4106,6 +4119,7 @@ func _do_focus() -> void:
 	if _actor.is_empty() or _actor.team != "ally" or _is_ai_controlled(_actor):
 		return
 	_actor["focus"] = 2
+	_play_unit_eft(_actor.cell, 151, 0.88, -1.0, true)
 	_spawn_popup(_actor.cell, "集中", UITheme.SW_BRASS_LIGHT, 0, 22, 0.0, 1.0, true)
 	_close_tactics_menu()
 	_status_label.text = "%s 凝神集中（集气速度与暴击判定提升）" % _actor.name
@@ -4550,6 +4564,7 @@ func _execute_tgrts_free_buff(mode: String, base: Dictionary) -> void:
 		var rp_zb0: Variant = a.get("raw_props", {})
 		var rp_zb_d: Dictionary = rp_zb0 as Dictionary if rp_zb0 is Dictionary else {}
 		_refresh_unit_skill_slot(a, 2, 171, int(rp_zb_d.get("武功等级2", 0)))
+	_play_tgrts_eft(mode, a.cell, [], false)
 	_spawn_popup(a.cell, label_txt, Color(0.86, 0.86, 1.0), 0, 22)
 	if mode == "puzhao":
 		var hits_v: Variant = res.get("hits", [])
@@ -4712,6 +4727,7 @@ func _execute_tgrts_immediate(mode: String) -> void:
 	a["stamina"] = clampi(st - cost_st, 0, 100)
 	a["mp"] = clampi(mp - cost_mp, 0, int(a.get("mp_max", mp)))
 	var team_a: String = String(a.get("team", ""))
+	var tgrts_fx_targets: Array[Vector2i] = []
 	if mode == "qingxiao":
 		for u in units:
 			if bool(u.get("alive", false)) and String(u.get("team", "")) == team_a:
@@ -4750,18 +4766,21 @@ func _execute_tgrts_immediate(mode: String) -> void:
 		var q_hits: Array = Rules.apply_qunliao(a, units)
 		for uv_q in q_hits:
 			var uq: Dictionary = uv_q as Dictionary
+			tgrts_fx_targets.append(uq.cell)
 			_spawn_popup(uq.cell, "群疗·40", Color(0.52, 0.92, 0.62), 1, 18)
 		label = "群疗（%d 人）" % q_hits.size()
 	elif mode == "shidu":
 		var s_hits: Array = Rules.apply_shidu(a, units, base)
 		for uv_s in s_hits:
 			var us: Dictionary = uv_s as Dictionary
+			tgrts_fx_targets.append(us.cell)
 			_spawn_popup(us.cell, "施毒·50", Color(0.62, 0.90, 0.42), 1, 18)
 		label = "施毒（%d 人）" % s_hits.size()
 	elif mode == "cuifu":
 		var c_hits: Array = Rules.apply_cuifu(a, units)
 		for uv_c in c_hits:
 			var uc: Dictionary = uv_c as Dictionary
+			tgrts_fx_targets.append(uc.cell)
 			_spawn_popup(uc.cell, "催符", Color(0.94, 0.84, 0.44), 1, 18)
 		label = "催符（%d 符）" % c_hits.size()
 	elif mode == "yindu":
@@ -4770,6 +4789,7 @@ func _execute_tgrts_immediate(mode: String) -> void:
 			var yr: Dictionary = yr_v as Dictionary
 			var uy_v: Variant = yr.get("unit", {})
 			if uy_v is Dictionary and not (uy_v as Dictionary).is_empty():
+				tgrts_fx_targets.append((uy_v as Dictionary).cell)
 				_spawn_popup((uy_v as Dictionary).cell, "引毒 -%d" % int(yr.get("damage", 0)), Color(0.84, 0.52, 0.92), 1, 20)
 		label = "引毒（%d 人）" % y_res.size()
 	elif mode == "aohan":
@@ -4784,6 +4804,7 @@ func _execute_tgrts_immediate(mode: String) -> void:
 		if ao_heal > 0:
 			_spawn_popup(a.cell, "傲寒·生命+%d" % ao_heal, Color(0.52, 0.92, 0.62), 0, 20)
 		label = "傲寒（治疗+%d）" % ao_heal
+	_play_tgrts_eft(mode, a.cell, tgrts_fx_targets, true)
 	_spawn_popup(a.cell, label, Color(0.78, 0.86, 1.0), 0, 22)
 	if _status_label != null:
 		_status_label.text = "%s 施展特色指令【%s】（体力 -%d，内力 -%d）" % [a.name, label, cost_st, cost_mp]
@@ -4868,6 +4889,7 @@ func _execute_tgrts_badao(choice: int) -> void:
 		return
 	var a: Dictionary = _actor
 	if not Rules.apply_badao(a, 1 if choice == 1 else 0).ok: return
+	_play_tgrts_eft("badao", a.cell, [], true)
 	_spawn_popup(a.cell, "真气压制·%s" % ("阳" if choice == 1 else "阴"), Color(0.86, 0.86, 1.0), 0, 22)
 	if _status_label != null:
 		_status_label.text = "%s 施展特色指令【霸道】：内力性质转为%s（300 时序后冲突 50 时序）" % [
@@ -4895,6 +4917,7 @@ func _execute_tgrts_jindao() -> void:
 			_status_label.text = "%s 银两不足 1000 两，无法施展金到" % a.name
 		return
 	a["jdwd"] = 1
+	_play_tgrts_eft("jindao", a.cell, [], true)
 	_spawn_popup(a.cell, "金到·财可通神", Color(0.98, 0.84, 0.42), 0, 22)
 	if _status_label != null:
 		_status_label.text = "%s 花费 1000 两施展【金到】：金刀威力提升（本场有效）" % a.name
@@ -4955,6 +4978,7 @@ func _execute_tgrts_wuchang(mode: String) -> void:
 	partner["atb"] = 1001.0
 	a["stamina"] = clampi(int(a.get("stamina", 0)) - 10, 0, 100)
 	a["mp"] = clampi(int(a.get("mp", 0)) - 200, 0, int(a.get("mp_max", 0)))
+	_play_tgrts_eft(mode, a.cell, [partner.cell], true)
 	_spawn_popup(partner.cell, "移形换位", Color(0.76, 0.78, 1.0), 0, 22)
 	_spawn_popup(a.cell, "移形换位", Color(0.76, 0.78, 1.0), 1, 22)
 	if _status_label != null:
@@ -5001,16 +5025,21 @@ func _execute_tgrts_haoling() -> void:
 			_status_label.text = "%s 无法号令：%s" % [_actor.name, String(res.get("reason", ""))]
 		return
 	_actor["xdhq2"] = true
+	var hl_cells: Array[Vector2i] = []
 	_spawn_popup(_actor.cell, "号令天下 莫敢不从", Color(0.98, 0.84, 0.36), 2, 24)
 	for u_hl in units:
 		if not (u_hl is Dictionary) or not bool((u_hl as Dictionary).get("alive", false)):
 			continue
 		var ud_hl: Dictionary = u_hl
 		if int(ud_hl.get("hltx_wf", 0)) > 0:
+			if not is_same(ud_hl, _actor):
+				hl_cells.append(ud_hl.cell)
 			_spawn_popup(ud_hl.cell, "号令·同仇", Color(0.98, 0.84, 0.36), 1, 18)
 		elif int(ud_hl.get("hltx_df", 0)) > 0:
+			hl_cells.append(ud_hl.cell)
 			_spawn_popup(ud_hl.cell, "号令·震慑", Color(0.74, 0.74, 0.86), 1, 18)
 		_recalc_unit_speed(ud_hl)
+	_play_tgrts_eft("haoling", _actor.cell, hl_cells, false)
 	if _status_label != null:
 		_status_label.text = "%s 号令天下：友方 %d 人士气大振、敌方 %d 人被震慑（150 时序，不消耗回合）" % [
 			_actor.name, int(res.get("ally", 0)), int(res.get("enemy", 0))]
@@ -5024,6 +5053,7 @@ func _execute_tgrts_changchun() -> void:
 		if _status_label != null:
 			_status_label.text = "%s 无法施展长春：%s" % [a.name, String(res.get("reason", "未满足发动条件"))]
 		return
+	_play_tgrts_eft("changchun", a.cell, [], true)
 	_spawn_popup(a.cell, "长春·返老还童", Color(0.74, 0.92, 0.72), 0, 22)
 	if _status_label != null:
 		_status_label.text = "%s 施展特色指令【长春】：三维×0.7，蓄力 6 次后觉醒" % a.name
@@ -5058,6 +5088,7 @@ func _execute_tgrts_zhenxin() -> void:
 			_status_label.text = "%s 无法施展真心：没有可守护的目标" % a.name
 		return
 	Rules.apply_zhenxin(a, tgt, base)
+	_play_tgrts_eft("zhenxin", a.cell, [tgt.cell], true)
 	_spawn_popup(a.cell, "温柔真心", Color(0.94, 0.66, 0.82), 0, 22)
 	_spawn_popup(tgt.cell, "真心加护", Color(0.84, 0.86, 1.0), 1, 22)
 	if _status_label != null:
@@ -5094,6 +5125,7 @@ func _execute_tgrts_gongfu() -> void:
 			_status_label.text = "%s 无法施展共赴：没有可共赴的目标" % a.name
 		return
 	Rules.apply_gongfu(a, tgt, base)
+	_play_tgrts_eft("gongfu", a.cell, [tgt.cell], true)
 	_spawn_popup(a.cell, "共赴患难", Color(0.96, 0.66, 0.56), 0, 22)
 	_spawn_popup(tgt.cell, "共赴患难", Color(0.96, 0.78, 0.68), 1, 22)
 	if _status_label != null:
@@ -5125,6 +5157,7 @@ func _execute_tgrts_shihui() -> void:
 		for hv in (hits_v as Array):
 			if hv is Dictionary:
 				_spawn_popup((hv as Dictionary).cell, "石灰·盲目70", Color(0.86, 0.86, 0.78), 1, 18)
+	_play_tgrts_eft("shihui", a.cell, [], true)
 	_spawn_popup(a.cell, "石灰", Color(0.90, 0.90, 0.84), 0, 22)
 	if bool(res.get("survived", false)):
 		if Game != null and Game.event_ctx != null:
@@ -5208,6 +5241,7 @@ func _execute_tgrts_fashu(zlnum: int) -> void:
 				if ck is Vector2i and _in_war_bounds(ck as Vector2i):
 					_war_map_asfw[ck as Vector2i] = int(asfw_d[ck])
 		_sync_map_gates()
+		_play_tgrts_eft("anshen", a2.cell, [], true)
 		_spawn_popup(a2.cell, "安身法", Color(0.62, 0.84, 1.0), 0, 22)
 		if _status_label != null:
 			_status_label.text = "%s 施展【安身法】：领域半径 %d（%d 时序，冷却 200）" % [
@@ -5255,10 +5289,14 @@ func _execute_tgrts_dingshen_target(target: Dictionary) -> void:
 			_status_label.text = "%s 无法施展定身法：%s" % [a.name, String(res.get("reason", "未满足发动条件"))]
 		return
 	var targets_v: Variant = res.get("targets", [])
+	var ds_cells: Array[Vector2i] = []
 	if targets_v is Array:
 		for tv in (targets_v as Array):
 			if tv is Dictionary:
-				_spawn_popup((tv as Dictionary).get("cell", a.cell), "定身", Color(0.94, 0.86, 0.40), 1, 20)
+				var dsc: Vector2i = (tv as Dictionary).get("cell", a.cell)
+				ds_cells.append(dsc)
+				_spawn_popup(dsc, "定身", Color(0.94, 0.86, 0.40), 1, 20)
+	_play_tgrts_eft("dingshen", a.cell, ds_cells, true)
 	_spawn_popup(a.cell, "定身法", Color(0.94, 0.86, 0.40), 0, 22)
 	if _status_label != null:
 		_status_label.text = "%s 施展【定身法】：封穴 +%d（上限50）、怒气 -20、冷却 %d" % [
@@ -5322,6 +5360,7 @@ func _execute_tgrts_juxing_spawn(cell: Vector2i) -> bool:
 			pu["dir"] = _calc_towards(cell, foe_cell)
 	units.append(pu)
 	_sync_map_gates()
+	_play_tgrts_eft("juxing", a.cell, [pu.cell], true)
 	_spawn_popup(cell, "聚形散气", Color(0.74, 0.68, 0.98), 0, 22)
 	if _status_label != null:
 		_status_label.text = "%s 施展【聚形散气】：假身现身（持续 %d 时序，冷却 200）" % [
@@ -5367,6 +5406,7 @@ func _finish_opening_dunjia(accept: bool) -> void:
 	if res.ok:
 		_war_map_gates = res.gates
 		_sync_map_gates()
+		_play_tgrts_eft("dunjia", owner.cell, [], false)
 		_spawn_popup(owner.cell, "奇门遁甲", Color(0.88, 0.80, 0.54), 0, 22)
 		queue_redraw()
 
@@ -5383,6 +5423,7 @@ func _execute_tgrts_dunjia() -> void:
 	_war_map_gates = (res.get("gates", {}) as Dictionary).duplicate(true)
 	_sync_map_gates()
 	var is57: bool = int(res.get("range", 6)) == 8
+	_play_tgrts_eft("dunjia", a.cell, [], true)
 	_spawn_popup(a.cell, "奇门遁甲", Color(0.88, 0.80, 0.54), 0, 22)
 	if _status_label != null:
 		_status_label.text = "%s 施展特色指令【奇门遁甲】：布下 %s 奇阵（体力 -10，内力 -500）" % [
@@ -5553,6 +5594,7 @@ func _execute_tgrts_yinjiu(index: int) -> void:
 	var step: Dictionary = Rules.yinjiu_cs_step(_yinjiu_hjcs)
 	_yinjiu_hjcs = int(step.get("next_cs", 0))
 	var consume_action: bool = bool(step.get("consume_action", false))
+	_play_tgrts_eft("yinjiu", a.cell, [], consume_action)
 	_spawn_popup(a.cell, "对酒当歌·%s" % String(names[index]), Color(0.96, 0.78, 0.46), 0, 22)
 	if bool(res.get("dzmd", false)):
 		_spawn_popup(a.cell, "醉仙望月", Color(0.98, 0.88, 0.56), 1, 20)
@@ -5608,6 +5650,7 @@ func _apply_tgrts_huimou(choice: int) -> void:
 	# 原版145658–145671直接写人物表，下一战沿用此开关。
 	if Game != null and Game.event_ctx != null and _embedded:
 		Game.event_ctx.set_attrib(int(a.get("person_id", -1)), "个人觉醒", nv)
+	_play_tgrts_eft("huimou", a.cell, [], false)
 	_spawn_popup(a.cell, "闭月羞花" if nv == 1 else "贵妃回眸", Color(0.74, 0.56, 0.96), 0, 22)
 	if _status_label != null:
 		_status_label.text = "%s 施展特色指令【回眸】：当前状态 %s（自由行动）" % [
@@ -5683,6 +5726,7 @@ func _execute_tgrts_yirong(target: Dictionary) -> void:
 		if _status_label != null:
 			_status_label.text = "%s 无法施展易容：%s" % [a.name, String(res.get("reason", "未满足发动条件"))]
 		return
+	_play_tgrts_eft("yirong", a.cell, [target.get("cell", a.cell)], true)
 	_spawn_popup(a.cell, "无双妙手", Color(0.76, 0.86, 1.0), 0, 22)
 	_spawn_popup(target.get("cell", a.cell), "易容", Color(0.86, 0.78, 1.0), 1, 20)
 	if _status_label != null:
@@ -5804,6 +5848,7 @@ func _execute_tgrts_yushou_capture(target: Dictionary, opts: Dictionary = {}) ->
 			_status_label.text = "%s 无法捕捉：%s" % [a.name, String(res.get("reason", "未满足发动条件"))]
 		return
 	var cell_t: Vector2i = target.get("cell", a.cell)
+	_play_tgrts_eft("yushou", a.cell, [cell_t], true)
 	if bool(res.get("captured", false)):
 		_spawn_popup(cell_t, "捕捉成功", Color(0.48, 0.92, 0.62), 0, 22)
 		Rules.pet_on_death(target, units, _tgrts_base())
@@ -5890,6 +5935,7 @@ func _execute_tgrts_yushou_spawn(cell: Vector2i) -> bool:
 		pu["dir"] = _calc_towards(cell, foe_cell)
 	units.append(pu)
 	var pname: String = String(pu.get("name", "宠物"))
+	_play_tgrts_eft("yushou", a.cell, [cell], true)
 	_spawn_popup(cell, "御兽·%s" % pname, Color(0.96, 0.82, 0.48), 0, 22)
 	if bool(res.get("depleted", false)):
 		_spawn_popup(a.cell, "谢谢一直以来的帮助", Color(0.84, 0.84, 0.94), 1, 18)
@@ -5925,6 +5971,7 @@ func _execute_tgrts_yingyuan() -> void:
 		aura_lbl = "防御光环"
 	elif String(res.get("aura", "")) == "hf":
 		aura_lbl = "恢复光环"
+	_play_tgrts_eft("yingyuan", a.cell, [tgt.cell], true)
 	_spawn_popup(a.cell, "应援", Color(1.0, 0.86, 0.58), 0, 22)
 	if not aura_lbl.is_empty():
 		_spawn_popup(tgt.cell, aura_lbl, Color(1.0, 0.92, 0.62), 1, 22)
@@ -6154,6 +6201,7 @@ func _execute_tgrts_huanhua(item_id: int) -> void:
 	var sid: int = int(res.get("skill_id", 0))
 	_refresh_unit_skill_slot(a, 3, sid, 990)
 	var sk_name: String = ContentDB.display(ContentDB.get_skill(str(sid)).get("name", "武功#%d" % sid))
+	_play_tgrts_eft("huanhua", a.cell, [], true)
 	_spawn_popup(a.cell, "幻化·%s" % sk_name, Color(0.82, 0.74, 1.0), 0, 22)
 	if _status_label != null:
 		_status_label.text = "%s 施展特色指令【幻化】：小无相功强运%s（体力 -10，内力 -500）" % [a.name, sk_name]
@@ -6211,6 +6259,7 @@ func _execute_tgrts_jinzhen_at(cell: Vector2i) -> bool:
 		# 145526、145531：原版召唤后先清零再加一，背包只检验、不扣除。
 		Game.event_ctx.set_attrib(646, "声望", 1)
 	var yang: Dictionary = _spawn_jinzhen_yangguo(cell)
+	_play_tgrts_eft("jinzhen", a.cell, [cell], true)
 	_spawn_popup(cell, "金针·杨过", Color(0.92, 0.84, 0.42), 0, 22)
 	if _status_label != null:
 		_status_label.text = "%s 施展特色指令【金针】：%s 现身助战（体力 -10，内力 -500）" % [
@@ -6245,6 +6294,7 @@ func _execute_tgrts_huixin() -> void:
 			_status_label.text = "%s 无法施展慧心：没有可救援的目标" % a.name
 		return
 	Rules.apply_huixin(a, tgt)
+	_play_tgrts_eft("huixin", a.cell, [tgt.cell], true)
 	_spawn_popup(a.cell, "我心本慧·侠女柔情", Color(0.96, 0.56, 0.72), 0, 22)
 	_spawn_popup(tgt.cell, "侠女柔情", Color(0.72, 0.92, 1.0), 1, 22)
 	if _status_label != null:
@@ -6456,6 +6506,12 @@ func _execute_anqi_at_cell(cell: Vector2i, actor: Dictionary) -> void:
 	var base := _event_base()
 	var aqfz: bool = Rules.anqi_aoe(actor, _anqi_item_int, base)
 	var thing := {"life": _anqi_life, "poison": _anqi_poison, "name": _anqi_item_id}
+	var anqi_item: Dictionary = ContentDB.get_item(_anqi_item_id)
+	var anqi_jy: Dictionary = anqi_item.get("jy", {}) if anqi_item.get("jy", null) is Dictionary else {}
+	var anqi_eft: int = int(anqi_jy.get("暗器动画编号", 125))
+	if anqi_eft < 0:
+		anqi_eft = 125
+	var anqi_fx_cells: Array[Vector2i] = []
 	var notes := PackedStringArray()
 	if aqfz:
 		# src: dream_v2_zh.lua:173032-173051：AQFZ 时以落点为中心 7×7 命中全部敌方，倍率统一 random(3)
@@ -6468,6 +6524,7 @@ func _execute_anqi_at_cell(cell: Vector2i, actor: Dictionary) -> void:
 			if absi(uc.x - cell.x) > 3 or absi(uc.y - cell.y) > 3:
 				continue
 			hit_any = true
+			anqi_fx_cells.append(uc)
 			_apply_anqi_result(actor, uv, thing, aqbs, base, notes)
 		if not hit_any:
 			notes.append("范围 7×7 内无敌方")
@@ -6477,11 +6534,17 @@ func _execute_anqi_at_cell(cell: Vector2i, actor: Dictionary) -> void:
 			if String(tgt.get("team", "")) != String(actor.get("team", "")):
 				var aqbs2: int = Rules.anqi_multiplier(
 					int(actor.get("person_id", -1)), int(tgt.get("person_id", -1)), _anqi_item_int, base)
+				anqi_fx_cells.append(tgt.cell)
 				_apply_anqi_result(actor, tgt, thing, aqbs2, base, notes)
 			else:
 				notes.append("命中同阵营目标，暗器落空")
 		else:
 			notes.append("所选格没有目标")
+	if anqi_fx_cells.is_empty():
+		_play_unit_eft(cell, anqi_eft, 0.90, -1.0, true)
+	else:
+		for ac_fx: Vector2i in anqi_fx_cells:
+			_play_unit_eft(ac_fx, anqi_eft, 0.90, -1.0, true)
 	_consume_one(_anqi_item_id)
 	_spawn_popup(cell, "暗器", Color(0.92, 0.80, 0.52), 2, 18)
 	if _status_label != null:
@@ -6600,6 +6663,7 @@ func _execute_command_at_cell(kind: String, cell: Vector2i) -> void:
 		af["cell"] = cell
 		af["stamina"] = clampi(int(af.get("stamina", 0)) - 10, 0, 100)
 		af["xdhq2"] = 1
+		_play_tgrts_eft("feihu", cell, [], true)
 		_spawn_popup(cell, "雪山飞狐", Color(0.74, 0.62, 1.0), 0, 22)
 		_mode = "idle"
 		_clear_command_state()
@@ -6698,6 +6762,7 @@ func _execute_command_at_cell(kind: String, cell: Vector2i) -> void:
 		actor_m["stamina"] = clampi(int(actor_m.get("stamina", 0)) - 10, 0, 100)
 		actor_m["mp"] = clampi(int(actor_m.get("mp", 0)) - 500, 0, int(actor_m.get("mp_max", 0)))
 		var is_ny: bool = kind == "tgrts_nuoyi_dest"
+		_play_tgrts_eft("nuoyi" if is_ny else "qinlong", actor_m.cell, [cell], true)
 		_spawn_popup(cell, "挪移" if is_ny else "擒龙", Color(0.74, 0.86, 1.0), 0, 22)
 		if _status_label != null:
 			_status_label.text = "%s 施展【%s】：%s 移至 (%d, %d)（体力 -10，内力 -500）" % [
@@ -6800,6 +6865,7 @@ func _execute_command_at_cell(kind: String, cell: Vector2i) -> void:
 				free_action_t = true
 			else:
 				actor_t["defending"] = true
+		_play_tgrts_eft(kind, actor_t.cell, [t_tgt.cell], not free_action_t)
 		if _status_label != null:
 			_status_label.text = "%s 施展特色指令：%s（体力 -%d，内力 -%d）" % [
 				String(actor_t.get("name", "")), t_note, st_cost_t, mp_cost_t]
@@ -6877,6 +6943,7 @@ func _execute_command_at_cell(kind: String, cell: Vector2i) -> void:
 				"pyz": int(actor.get("pyz", 0)), "base": _event_base(),
 			})
 			if bool(res.get("ok", false)):
+				_play_unit_eft(tgt.cell, 0, 0.90, -1.0, true)
 				var healed := int(res.get("healed", 0))
 				var ns_red := int(res.get("ns_reduced", 0))
 				if healed != 0:
@@ -6887,27 +6954,33 @@ func _execute_command_at_cell(kind: String, cell: Vector2i) -> void:
 			else:
 				notes.append("%s 医疗无效（%s）" % [String(tgt.get("name", "")), String(res.get("reason", ""))])
 		if targets.is_empty():
+			_play_unit_eft(cell, 0, 0.84, -1.0, true)
 			notes.append("所选格无同阵营目标")
 	elif kind == "dec_poison":
 		var t2: Dictionary = _unit_at(cell)
 		if not t2.is_empty() and String(t2.get("team", "")) == String(actor.get("team", "")):
 			var res2: Dictionary = Rules.exec_dec_poison(actor, t2)
 			if bool(res2.get("ok", false)):
+				_play_unit_eft(t2.cell, 36, 0.90, -1.0, true)
 				var cured := int(res2.get("cured", 0))
 				_spawn_popup(t2.cell, "中毒-%d" % cured, Color(0.42, 0.90, 0.52), 0, 20)
 				notes.append("%s 中毒程度减少 %d" % [String(t2.get("name", "")), cured])
 			else:
 				notes.append("%s 解毒无效（%s）" % [String(t2.get("name", "")), String(res2.get("reason", ""))])
 		else:
+			_play_unit_eft(cell, 36, 0.84, -1.0, true)
 			notes.append("所选格无同阵营目标")
 	elif kind == "poison":
 		var poi_bonus: int = _poi_bonus_for(actor_pid)
+		var poi_fx_played: bool = false
 		var t3: Dictionary = _unit_at(cell)
 		if not t3.is_empty() and String(t3.get("team", "")) != String(actor.get("team", "")):
 			var res3: Dictionary = Rules.exec_poison(actor, t3, {
 				"poi_bonus": poi_bonus, "base": _event_base(),
 			})
 			if bool(res3.get("ok", false)):
+				_play_unit_eft(t3.cell, 30, 0.90, -1.0, true)
+				poi_fx_played = true
 				var added := int(res3.get("added", 0))
 				if added != 0:
 					_spawn_popup(t3.cell, "中毒+%d" % added, Color(0.52, 0.92, 0.42), 0, 20)
@@ -6929,7 +7002,11 @@ func _execute_command_at_cell(kind: String, cell: Vector2i) -> void:
 					"poi_bonus": poi_bonus, "base": _event_base(),
 				})
 				if bool(res4.get("ok", false)) and int(res4.get("added", 0)) != 0:
+					_play_unit_eft(uc2, 30, 0.88, -1.0, true)
+					poi_fx_played = true
 					_spawn_popup(uc2, "中毒+%d" % int(res4.get("added", 0)), Color(0.52, 0.92, 0.42), 1, 18)
+		if not poi_fx_played:
+			_play_unit_eft(cell, 30, 0.84, -1.0, true)
 	Rules.apply_command_cost(actor)
 	if _status_label != null:
 		var act_txt := "；".join(notes) if not notes.is_empty() else "未命中有效目标"
@@ -7190,6 +7267,7 @@ func _run_linyun_neigong(skill_id: int) -> void:
 	_recalc_unit_speed(_actor)
 	_replay_record_event("yungong", {"pid": int(_actor.get("person_id", -1)), "op": "linyun", "skill_id": skill_id})
 	var sk_nm := _skill_display_by_id(skill_id)
+	_play_unit_eft(_actor.cell, 9, 0.88, -1.0, false)
 	_spawn_popup(_actor.cell, "临运·%s" % sk_nm, Color(0.82, 0.76, 0.98), 0, 20)
 	if _status_label != null:
 		_status_label.text = "%s 临运内功「%s」（行动结束恢复）" % [_actor.name, sk_nm]
@@ -7217,6 +7295,7 @@ func _run_neigong(skill_id: int) -> void:
 	_recalc_unit_speed(_actor)
 	_replay_record_event("yungong", {"pid": int(_actor.get("person_id", -1)), "op": "run_ng", "skill_id": skill_id})
 	var sk_nm := _skill_display_by_id(skill_id)
+	_play_unit_eft(_actor.cell, 9, 0.88, -1.0, false)
 	_spawn_popup(_actor.cell, "内功·%s" % sk_nm, Color(0.82, 0.76, 0.98), 0, 20)
 	if _status_label != null:
 		_status_label.text = "%s 运行内功「%s」：内力 %+d，体力 %+d" % [
@@ -7263,6 +7342,7 @@ func _run_qinggong(skill_id: int) -> void:
 	_recalc_unit_speed(_actor)
 	_replay_record_event("yungong", {"pid": int(_actor.get("person_id", -1)), "op": "run_qg", "skill_id": skill_id})
 	var sk_nm := _skill_display_by_id(skill_id)
+	_play_unit_eft(_actor.cell, 9, 0.88, -1.0, not special)
 	_spawn_popup(_actor.cell, "轻功·%s" % sk_nm, Color(0.56, 0.86, 0.98), 0, 20)
 	_close_yungong_menu()
 	if special:
@@ -7662,10 +7742,25 @@ func _apply_battle_pill_to(target: Dictionary, item_id: String) -> void:
 		_spawn_popup(tcell, "%s·%d" % [String(Rules.DRUG_NAMES.get(dcode, dcode)), dval], Color(0.82, 0.76, 0.98), prow, 18)
 	var lines_v: Variant = res.get("lines", [])
 	var parts := PackedStringArray()
+	var baotai_reversed: bool = false
 	if lines_v is Array:
 		var arr: Array = lines_v as Array
 		for i in range(1, arr.size()):
-			parts.append(String(arr[i]))
+			var line_s: String = String(arr[i])
+			parts.append(line_s)
+			if line_s.contains("豹胎易筋丸"):
+				baotai_reversed = true
+	if baotai_reversed:
+		var bt_cell: Vector2i = tcell
+		var bt_base: Dictionary = _event_base()
+		for u_bt in units:
+			if u_bt is Dictionary and bool((u_bt as Dictionary).get("alive", false)) \
+					and String((u_bt as Dictionary).get("team", "")) != String(actor.get("team", "")) \
+					and Rules.match_id(int((u_bt as Dictionary).get("person_id", -1)), 71, bt_base):
+				bt_cell = (u_bt as Dictionary).cell
+				break
+		_play_unit_eft(bt_cell, 92, 0.88, -1.0, true)
+		_spawn_popup(bt_cell, "豹胎易筋丸", Color(0.86, 0.42, 0.92), 2, 22)
 	if _status_label != null:
 		_status_label.text = "%s 服用 %s：%s" % [
 			String(actor.get("name", "")), ContentDB.display(item.get("name", item_id)),
@@ -7944,6 +8039,7 @@ func _finish_actor(reset_gauge: float) -> void:
 	_flush_yanji_silver()
 	Rules.xikuang_ready(_actor,units)
 	if _jinhua_yinye(_actor,_event_base()):
+		_play_unit_eft(_actor.cell, 91, 0.86, -1.0, false)
 		_spawn_popup(_actor.cell,"金花银叶",Color.GOLD,1,20)
 	if int(_actor.get("qxly", 0)) > 0:
 		_actor["qxly"] -= 1
@@ -7965,6 +8061,7 @@ func _finish_actor(reset_gauge: float) -> void:
 	if not _actor.is_empty() and bool(_actor.get("dsfsj", false)):
 		xdhq_extra = true
 		_actor.erase("dsfsj")
+		_play_unit_eft(_actor.cell, 2, 0.88, -1.0, false)
 		_spawn_popup(_actor.cell, "瞬机", Color(0.94, 0.86, 0.40), 2, 22)
 	if not _actor.is_empty():
 		if xdhq_extra:
@@ -8022,6 +8119,12 @@ func _finish_actor(reset_gauge: float) -> void:
 			var end_res: Dictionary = Rules.apply_end_action_passives(_actor, {"base": _event_base(), "units": units})
 			var end_ev_v: Variant = end_res.get("events", [])
 			if end_ev_v is Array and not (end_ev_v as Array).is_empty():
+				var played_end_efts: Dictionary = {}
+				for eev_v in (end_ev_v as Array):
+					var eeft: int = FxMap.tick_event_eft(String(eev_v))
+					if eeft >= 0 and not played_end_efts.has(eeft):
+						played_end_efts[eeft] = true
+						_play_unit_eft(_actor.cell, eeft, 0.86, -1.0, false)
 				var ev_txt: String = "、".join(PackedStringArray(end_ev_v as Array))
 				_spawn_popup(_actor.cell, ev_txt, Color(0.56, 0.92, 0.62), 2, 18)
 				if _status_label != null:
@@ -8094,6 +8197,7 @@ func _finish_actor(reset_gauge: float) -> void:
 		_sync_map_gates()
 		if Rules.death_gate_active(_actor, _tgrts_base(), _battle_war_id):
 			_actor.atb = clampf(float(_actor.atb) + 200.0, ATB_MIN, ATB_MAX)
+			_play_unit_eft(_actor.cell, 2, 0.84, -1.0, false)
 		# Lua 161200–161226. Turtle reduces the normal ceiling by 200, before forced re-actions.
 		Rules.turtle_recovery(_actor, _event_base())
 		_htss = Rules.huatian_again(_actor, _event_base(), _htss, int(_actor.get("htss_roll100_override",-1)))
@@ -8402,6 +8506,7 @@ func _run_attack_sequence(actor: Dictionary, target_cell: Vector2i, hits: Array,
 			if not hits.has(extra):
 				hits.append(extra)
 	if nzqk_mode == 2:
+		_play_unit_eft(redirect_cell, 161, 0.86, -1.0, false)
 		_spawn_popup(redirect_cell, "逆转乾坤·挪移", Color(0.98, 0.72, 0.36), 2, 22)
 	# 133991–134001。普通出招保留五层幻梦，仅离合参商反击可以引爆。
 	resolved_aoe = resolved_aoe.duplicate()
@@ -9472,6 +9577,7 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 	# 98758–98788、165471。每个受击目标单独统计，连击和下一人不继承。
 	if skill_id_eff in [72,121] and Rules.match_id(Rules._unit_pid(actor),33,_event_base()) and int(Rules._raw_props(actor).get("六如觉醒",0)) > 0:
 		_apply_star_board(target.cell, ctx, hit_opts)
+	target.erase("txdh")
 	hit_opts["segment_effects"] = segment_state
 	var pre_hit_res: Dictionary = Rules.apply_passive_pre_hit(actor, target, hit_opts)
 	var pre_dodged: bool = bool(pre_hit_res.get("dodge", false))
@@ -9510,6 +9616,7 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 			ctx["tai_ji_ang_mult"] = tj_ang_m
 	var cast_hit_visual: Array = []
 	var cast_guard_visual: Array = []
+	var mrsz_res: Dictionary = {}
 	var res: Dictionary
 	if pre_dodged:
 		res = {"hurt": 0.0, "crit": false, "raging": false, "shaqi": 0,
@@ -9591,7 +9698,7 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 		if mrsz_ov is Dictionary:
 			for mzk in (mrsz_ov as Dictionary).keys():
 				mrsz_opts[mzk] = (mrsz_ov as Dictionary)[mzk]
-		var mrsz_res: Dictionary = Rules.apply_mrsz_defense(actor, target,
+		mrsz_res = Rules.apply_mrsz_defense(actor, target,
 			int(mrsz_opts.get("damage", 0)), mrsz_opts)
 		var mrsz_ev: String = String(mrsz_res.get("mrsz_event", ""))
 		if not mrsz_ev.is_empty():
@@ -9709,6 +9816,7 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 	var inf_bleed_events: Array = []
 	var cuixin_events: Array = []
 	var seal87_res: Dictionary = {}
+	var st_res: Dictionary = {}
 	if not pre_dodged and dmg > 0 and bool(target.get("alive", true)):
 		Rules.TalentAttack.transfer_poison(Rules, actor, target, ctx)
 		var _w_st: int = int(_head.get("天气", -1))
@@ -9732,7 +9840,7 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 
 		seal87_res = Rules.apply_seal_on_hit(actor, target, skill, dmg, st_opts)
 		st_opts["xlqb"] = int(ctx.get("xlqb",0))
-		var st_res: Dictionary = Rules.apply_skill_statuses(actor, target, skill, dmg, st_opts)
+		st_res = Rules.apply_skill_statuses(actor, target, skill, dmg, st_opts)
 		if int(st_res.get("ruanwei_poison", 0)) > 0:
 			_spawn_popup(actor.cell, "中毒+%d" % int(st_res.ruanwei_poison), Color(0.5, 0.8, 0.3), 1, 20)
 		if int(st_res.get("forge_poison", 0)) > 0:
@@ -10249,6 +10357,8 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 			var dtag: String = beat1_target_tags[ti]
 			if dtag.begins_with("抓住") or dtag.begins_with("撕开·") or dtag.begins_with("本系优势") or dtag.begins_with("本系劣势"):
 				continue
+			if pre_dodged and not pre_dodge_reason.is_empty() and dtag == pre_dodge_reason:
+				continue
 			_spawn_popup(target_cell, dtag, _txwz_color(dtag), 1, 18, 0.0, 0.74, false, "guard", "jianzhao_guard")
 		# Round 94：独孤九剑受击文本挂守方（原版 WAR.Person[enemyid]["特效文字3"]）
 		var jz_txt94: String = String(res.get("jz_txt", ""))
@@ -10259,6 +10369,35 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 		fire_windup.call()
 	else:
 		_schedule_fx(maxf(0.0, windup_start), fire_windup)
+
+	# Channel B：解析守方本次受击/护体/闪避/反弹/复活的单位特效（WAR.Person[enemyid][CC.TXDH]）
+	var def_txdh: int = FxMap.resolve_defender_txdh(res, target, {
+		"pre_hit_res": pre_hit_res,
+		"tai_ji_res": tai_ji_res,
+		"mrsz_res": mrsz_res,
+		"st_res": st_res,
+		"passive_after": passive_after,
+		"revived_now": revived_now,
+		"revive_text": revive_event_text,
+		"pre_dodged": pre_dodged,
+		"pre_dodge_reason": pre_dodge_reason,
+	})
+	var extra_guard_popups: Array[String] = []
+	var jgh_pop_v: Variant = res.get("jgh_events", [])
+	if jgh_pop_v is Array:
+		for je_p in (jgh_pop_v as Array):
+			var jes_p: String = String(je_p).strip_edges()
+			if not jes_p.is_empty() and not beat1_target_tags.has(jes_p) and not extra_guard_popups.has(jes_p):
+				extra_guard_popups.append(jes_p)
+	var dqe_one: String = String(target.get("def_qi_event", "")).strip_edges()
+	if not dqe_one.is_empty() and not beat1_target_tags.has(dqe_one) and not extra_guard_popups.has(dqe_one):
+		extra_guard_popups.append(dqe_one)
+	var dqe_list_v: Variant = target.get("def_qi_events", [])
+	if dqe_list_v is Array:
+		for dqe_item in (dqe_list_v as Array):
+			var dqe_s: String = String(dqe_item).strip_edges()
+			if not dqe_s.is_empty() and not beat1_target_tags.has(dqe_s) and not extra_guard_popups.has(dqe_s):
+				extra_guard_popups.append(dqe_s)
 
 	# 第 2 拍：受击、生命读数。杀气和状态在下一拍集中展示。
 	var reflected_hits: Array = res.get("nzft_hits", [])
@@ -10297,6 +10436,12 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 				_trigger_shake(shake_amp, shake_dur)
 		if not skip_fx:
 			_spawn_fx(target, actor)
+		if def_txdh >= 0:
+			_play_unit_eft(target_cell, def_txdh, 0.86, _txdh_frame_dt(), false)
+		if pre_dodged and not pre_dodge_reason.is_empty() and beat1_target_tags.has(pre_dodge_reason):
+			_spawn_popup(target_cell, pre_dodge_reason, _txwz_color(pre_dodge_reason), 1, 20, 0.0, 0.76, false, "guard", "dodge_guard")
+		for gpop: String in extra_guard_popups:
+			_spawn_popup(target_cell, gpop, _txwz_color(gpop), 1, 18, 0.0, 0.74, false, "guard", "def_guard")
 		# 每击只显示一个主要生命读数；真实触发原因保留在目标的次要文字。
 		for dtag in beat1_target_tags:
 			if dtag.begins_with("抓住") or dtag.begins_with("撕开·"):
@@ -10345,6 +10490,10 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 		fire_hit_fx.call()
 	else:
 		_schedule_fx(impact_delay, fire_hit_fx)
+	if not is_sync and def_txdh >= 0:
+		var def_frames: int = maxi(1, int(_resolve_etf(str(def_txdh)).get("count", 16)))
+		var def_dur: float = minf(0.68, float(def_frames) * _txdh_frame_dt())
+		_strike_tail = maxf(_strike_tail, impact_delay + def_dur + 0.08)
 
 	# 第三拍独立显示异常，避免覆盖同一格的伤害数字。
 	var ailments: Array[Dictionary] = []
@@ -10438,6 +10587,9 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 			"counter_roll100": int(opts.get("counter_roll100", -1)),
 		})
 		if bool(cinfo.get("triggered", false)):
+			if def_txdh < 0:
+				_cast_at(impact_delay, is_sync, func() -> void:
+					_play_unit_eft(target_cell, 94, 0.84, _txdh_frame_dt(), false))
 			var cname: String = String(cinfo.get("name", "斗转星移"))
 			target.erase("counter_pending")
 			var counter_base_opts: Dictionary = {
@@ -10718,6 +10870,7 @@ func _resolve_counter_control(choice: String) -> void:
 	if choice == "yixing":
 		var st: Dictionary = Rules.store_yixing_counter(defender, _event_base())
 		if bool(st.get("stored", false)):
+			_play_tgrts_eft("yixing_huandou", defender.cell, [], true)
 			_spawn_popup(defender.cell, "斗转星移·移星换斗", Color(0.94, 0.86, 0.48), 2, 22)
 			if _status_label != null:
 				_status_label.text = "%s 发动移星换斗：取消反击并存储（下次攻击/斗转追加连击）" % String(defender.get("name", ""))
@@ -10842,6 +10995,7 @@ func _resolve_nzqk_control(confirm: bool) -> void:
 			_nzqk_cells = []
 			var res_nz: Dictionary = Rules.apply_nzqk_select(_nzqk_state, qk_nz, tc_nz, _nzqk_hover, _event_base())
 			if bool(res_nz.get("moved", false)):
+				_play_unit_eft(qk_nz.cell, 161, 0.90, -1.0, false)
 				_spawn_popup(qk_nz.cell, "逆转乾坤", Color(0.98, 0.72, 0.36), 2, 22)
 		else:
 			# 原版 167899-167925：选中格不可确认时回车无效，继续选择
@@ -10906,7 +11060,7 @@ func _director_cues(info: Dictionary) -> Dictionary:
 	var follow := String(info.follow)
 	if not follow.is_empty() and follow != "连击":
 		tags.push_front(follow)
-	var cues := _segment_cast_cues(info.title, info.submove, state, tags, info.charged, info.eastern)
+	var cues := _segment_cast_cues(info.title, info.submove, state, tags, info.charged, info.eastern, info.get("actor", {}))
 	var report: Array = tags.duplicate()
 	report.append_array(state.get("talent_attack", {}).get("events", []))
 	report.append_array(state.get("cast_report_details", []))
@@ -11155,6 +11309,13 @@ func _director_commit(batch: Dictionary) -> float:
 		if cue_count >= 4 or cue_chars >= 48:
 			var richness := clampf(float(cue_count - 4) * 0.020 + maxf(0.0, float(cue_chars - 48)) * 0.001, 0.0, 0.05)
 			minimum_charge = (0.88 if followup else 1.15) + richness
+	var cast_eft: int = int(cues.get("effect", -1))
+	var cast_eft_dur: float = 0.0
+	if cast_eft >= 0:
+		var cast_frames: int = maxi(1, int(_resolve_etf(str(cast_eft)).get("count", 16)))
+		cast_eft_dur = minf(0.64, float(cast_frames) * _txdh_frame_dt())
+	if cast_eft >= 0:
+		minimum_charge = maxf(minimum_charge, cast_eft_dur + 0.08)
 	var extra := 0.0 if is_combo else maxf(0.0, minimum_charge - natural_charge)
 	# 反击可能已在本段之后入队，连同它的既定相对时刻整体平移。
 	if extra > 0.0:
@@ -11185,6 +11346,8 @@ func _director_commit(batch: Dictionary) -> float:
 		_cast_report_raw = cues.raw
 		_record_cast(cues.lines)
 		_render_cast_lines(planned_lines, maxf(0.12, total_window - 0.08) if is_combo else maxf(0.12, charge_end + 0.08))
+		if cast_eft >= 0 and not (is_combo and cast_eft == 168):
+			_play_unit_eft(info.actor_cell, cast_eft, 0.84, _txdh_frame_dt(), false)
 		if not is_combo:
 			actor["windup_aura_t"] = -1.0
 			actor.erase("windup_aura_style")
@@ -11266,10 +11429,9 @@ func _queue_cast_audio(actor: Dictionary, skill: Dictionary, opts: Dictionary, p
 		shout_name, voice_sex))
 
 # 126048、139008 的加力特效与文字取本段实际选中的内功。避免从人物继承上一段的特效。
-func _segment_cast_cues(title: String, move: String, segment: Dictionary, tags: Array, charged := false, eastern := false) -> Dictionary:
+func _segment_cast_cues(title: String, move: String, segment: Dictionary, tags: Array, charged := false, eastern := false, actor: Dictionary = {}) -> Dictionary:
 	var force: Dictionary = segment.get("inner_force", {})
 	var inner := int(force.get("skill", 0))
-	var effect := 85 + inner % 10 if inner > 0 else -1
 	var rows: Array = [[], [], [], []]
 	var seen := {title:true, "":true}
 	if not move.is_empty() and not seen.has(move):
@@ -11292,19 +11454,18 @@ func _segment_cast_cues(title: String, move: String, segment: Dictionary, tags: 
 	# 134676–709：蓄力与十龙十象共用红色一行。126809–826：已有加力时不覆盖金字。
 	if charged and not events.has("蓄力攻击·十龙十象"):
 		events.append("蓄力攻击")
+	var crit_seen := false
 	for item in events:
 		var tag := String(item).strip_edges()
 		if seen.has(tag):
 			continue
 		seen[tag] = true
 		if tag.begins_with("击中要害") or tag.begins_with("暴击"):
-			if effect == -1:
-				effect = 89
+			crit_seen = true
 			var crit_text := "日出东方  唯我不败" if eastern else "暴击加力"
 			if not rows[2].has(crit_text):
 				rows[2].append(crit_text)
 		elif tag == ultimate or tag.contains("绝技·"):
-			effect = 6
 			rows[1].push_front(tag)
 		elif tag.begins_with("蓄力攻击"):
 			rows[1].append(tag)
@@ -11318,6 +11479,7 @@ func _segment_cast_cues(title: String, move: String, segment: Dictionary, tags: 
 			rows[1].append(tag)
 		else:
 			rows[0].append(tag)
+	var effect: int = FxMap.resolve_attacker_txdh(segment, events, actor, crit_seen, ultimate)
 	var lines := []
 	for row in rows:
 		lines.append("+".join(row))
@@ -11361,11 +11523,42 @@ func _spawn_eft_sequence(actor: Dictionary, center_cell: Vector2i, aoe_cells: Di
 func _spawn_fx_at_cell(cell: Vector2i, actor: Dictionary, alpha: float = 0.98, show_ring: bool = true) -> void:
 	_spawn_fx_for_ids(cell, str(actor.get("effect_id", "")), str(actor.get("effect", "sword_qi")), alpha, show_ring)
 
+func _txdh_frame_dt() -> float:
+	return clampf(_battle_frame(), 0.022, 0.032)
+
+## 在指定棋盘格播放原版 etfNNN 单位特效（攻方起手/守方护体闪避/运功/战术/特色指令/时序事件）。
+## 返回特效预计持续时长（秒），可选锁定行动时钟以便短演出完整播完。
+func _play_unit_eft(cell: Vector2i, eft_id: int, alpha: float = 0.86, frame_dt: float = -1.0, lock_action: bool = false) -> float:
+	if eft_id < 0 or not _in_war_bounds(cell):
+		return 0.0
+	_spawn_fx_for_ids(cell, str(eft_id), "", alpha, false)
+	if _fx.is_empty():
+		return 0.0
+	var fx_entry: Dictionary = _fx.back()
+	var dt: float = _txdh_frame_dt() if frame_dt <= 0.0 else maxf(0.016, frame_dt)
+	fx_entry["frame_dt"] = dt
+	var cnt: int = maxi(1, int(fx_entry.get("count", 1)))
+	var dur: float = minf(0.68, float(cnt) * dt)
+	if lock_action and DisplayServer.get_name() != "headless":
+		_action_lock_t = maxf(_action_lock_t, dur + 0.08)
+	return dur
+
+func _play_tgrts_eft(mode: String, caster_cell: Vector2i, target_cells: Array[Vector2i] = [], lock_action: bool = true) -> void:
+	var spec: Dictionary = FxMap.tgrts_eft(mode)
+	var self_id: int = int(spec.get("self", -1))
+	var tgt_id: int = int(spec.get("target", -1))
+	if self_id >= 0:
+		_play_unit_eft(caster_cell, self_id, 0.88, -1.0, lock_action)
+	if tgt_id >= 0:
+		for tc: Vector2i in target_cells:
+			_play_unit_eft(tc, tgt_id, 0.86, -1.0, lock_action)
+
 func _spawn_fx_for_ids(cell: Vector2i, effect_id: String, legacy_eff: String, alpha: float = 0.98, show_ring: bool = true) -> void:
 	var entry := _resolve_etf(effect_id).duplicate(true)
 	if entry.is_empty():
 		# eft 缺失回退：旧重绘 sheet
 		entry = {"legacy": legacy_eff, "frames": [], "tex": null, "count": 0}
+	entry["effect_id"] = effect_id
 	entry["cell"] = cell
 	entry["t"] = 0.0
 	entry["done"] = false
@@ -12004,14 +12197,13 @@ func _wrap_cast_text(text: String, font: Font, font_size: int, width: float, pre
 	return "\n".join(rows)
 
 func _show_cast_lines(lines: Array, cell: Vector2i, effect: int, duration: float) -> void:
+	if effect >= 0:
+		# 保留双人合击与未进入导演时钟的原加力特效（含无头同步验证通道）。
+		_play_unit_eft(cell, effect, 0.80, _txdh_frame_dt(), false)
 	if _skill_banner == null:
 		return
 	_record_cast(lines)
 	_render_cast_lines(lines, duration)
-	if effect >= 0:
-		# 保留双人合击与未进入导演时钟的原加力特效。
-		_spawn_fx_for_ids(cell, str(effect), "thunder", 0.76, false)
-		_fx.back()["frame_dt"] = 0.030
 
 func _render_cast_lines(lines: Array, duration: float) -> void:
 	if _skill_banner == null:

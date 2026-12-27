@@ -4239,9 +4239,12 @@ static func hurt_life(a: Dictionary, d: Dictionary, ctx: Dictionary) -> Dictiona
 	if jgh_hm != 1.0:
 		hurt6 = _jingang_value(hurt6, jgh_hm)
 	var jgh_ev: Variant = jgh_res.get("events", [])
+	var jgh_events_arr: Array = []
 	if jgh_ev is Array:
 		for je in (jgh_ev as Array):
-			steps.append(String(je))
+			var je_s: String = String(je)
+			steps.append(je_s)
+			jgh_events_arr.append(je_s)
 	# Round 87：金刚不坏系列标记按原版 WAR.MYNS/MYLX/MYBF/MYZS 写大写键（消费端 _unit_flag(d,"MYNS") 此前读不到小写键），
 	#   行动结束由 reset_action_states 清空（原版 124700-124713 每次行动结束清空）
 	if bool(jgh_res.get("myns", false)):
@@ -4275,7 +4278,8 @@ static func hurt_life(a: Dictionary, d: Dictionary, ctx: Dictionary) -> Dictiona
 		cast_guards.append(String(special_defense.event))
 	if bool(special_defense.dodge):
 		return {"hurt": 0.0, "crit": false, "steps": steps, "txwz": txwz, "shaqi": 0,
-			"time_penalty": 0, "raging": is_raging, "talent_dodged": true, "dodge_reason": special_defense.event}
+			"time_penalty": 0, "raging": is_raging, "talent_dodged": true, "dodge_reason": special_defense.event,
+			"nght": 0, "jgh_events": jgh_events_arr, "def_guard_events": cast_guards.duplicate()}
 	# 107156–107166。八影追加伤害在破绽、减伤及定值伤害之后。
 	if match_id(pid_a_hl, 679, base_hl) and int(a.get("lxjq", 1)) >= 8:
 		hurt6 += 200.0
@@ -4451,6 +4455,19 @@ static func hurt_life(a: Dictionary, d: Dictionary, ctx: Dictionary) -> Dictiona
 	if late83_ev is Array:
 		for le83 in (late83_ev as Array):
 			txwz.append(String(le83))
+	var def_guard_events: Array = cast_guards.duplicate()
+	for je2 in jgh_events_arr:
+		if not def_guard_events.has(je2):
+			def_guard_events.append(je2)
+	var dq_ev_one: String = String(d.get("def_qi_event", "")).strip_edges()
+	if not dq_ev_one.is_empty() and not def_guard_events.has(dq_ev_one):
+		def_guard_events.append(dq_ev_one)
+	var dq_ev_list: Variant = d.get("def_qi_events", [])
+	if dq_ev_list is Array:
+		for dqe in (dq_ev_list as Array):
+			var dqes: String = String(dqe).strip_edges()
+			if not dqes.is_empty() and not def_guard_events.has(dqes):
+				def_guard_events.append(dqes)
 	return {
 		"hurt": hurt6,
 		"crit": is_crit,
@@ -4466,6 +4483,9 @@ static func hurt_life(a: Dictionary, d: Dictionary, ctx: Dictionary) -> Dictiona
 		"jz_txt": rh85_txt,
 		"shaqi": maxi(0, int(am84.time_penalty)),
 		"final_ang": qi_ctx.ang, "final_dng": qi_ctx.dng,
+		"nght": int(qi_ctx.get("nght", 0)),
+		"jgh_events": jgh_events_arr,
+		"def_guard_events": def_guard_events,
 		"tao_speed_changed":tao_hit.speed_changed,
 		"raging": is_raging,
 		"tmp1000_event": tmp1000_event,
@@ -6887,6 +6907,9 @@ static func calc_defense_qi(a: Dictionary, d: Dictionary, ctx: Dictionary) -> fl
 	if match_id(_unit_pid(d), 624, base_sq):
 		dng += aqing_base_qi(d)
 	# 护体真气类天赋气防加成（97327-97593，队伍需过 JLSD 门槛）
+	if float(int(ctx.get("dng", 0))) <= 0.0:
+		d.erase("def_qi_event")
+		d.erase("def_qi_events")
 	if String(a.get("team", "")) != String(d.get("team", "")):
 		var dq_res: Dictionary = defender_qi_talent_bonus(d, base_sq, {
 			"def_qi_roll100": int(ctx.get("def_qi_roll100", -1)),
@@ -8339,7 +8362,7 @@ const ACTION_STATE_KEYS := ["ws", "bj", "qqsh4", "qqsh3", "qqsh1", "wxiz", "bpqf
 	"sbys", "scxs", "bfwg", "zswg", "qzsd", "xmsz", "hzjhs", "gnxx", "zxzq", "ypyy", "slsx", "qzmz",
 	"tld", "tzst", "sjsk", "wtkm", "sqdd", "MYNS", "MYLX", "MYBF", "MYZS", "bmyj", "xyhq", "hts",
 	"tz_xz", "lxzq", "ajstg", "ysfxj", "wdbrz", "jsyx", "gctj", "askd", "lxyz", "jgz_dmz", "lhq_bnz", "wd_clsz", "xm_rlz",
-	"xyjf", "qqsh_extra_pending", "tszs", "tjzs", "ryzs", "lxxs", "kfzs_sel", "kfzs_skill_id", "zmbp"]
+	"xyjf", "qqsh_extra_pending", "tszs", "tjzs", "ryzs", "lxxs", "kfzs_sel", "kfzs_skill_id", "zmbp", "txdh"]
 
 static func reset_action_states(actor: Dictionary, units: Array) -> void:
 	for uv in units:
@@ -8360,7 +8383,7 @@ const SEGMENT_RESET_KEYS := ["ws", "bj", "qqsh4", "qqsh3", "qqsh1", "wxiz", "bpq
 	"hwpz", "qsq", "yyld", "yydl", "ysssb", "asgj", "rjdg", "ydpq", "chkp", "qdmz", "hxyd", "bzbs", "yybj",
 	"sbys", "scxs", "bfwg", "zswg", "qzsd", "xmsz", "hzjhs", "gnxx", "zxzq", "ypyy", "slsx", "qzmz",
 	"tld", "tzst", "sjsk", "wtkm", "sqdd", "MYNS", "MYLX", "MYBF", "MYZS", "bmyj", "xyhq", "hts",
-	"tz_xz", "lxzq", "ajstg", "ysfxj", "wdbrz", "jsyx", "gctj", "askd", "lxyz", "jgz_dmz", "lhq_bnz", "wd_clsz", "xm_rlz", "dqbf"]
+	"tz_xz", "lxzq", "ajstg", "ysfxj", "wdbrz", "jsyx", "gctj", "askd", "lxyz", "jgz_dmz", "lhq_bnz", "wd_clsz", "xm_rlz", "dqbf", "txdh"]
 
 static func reset_segment_states(actor: Dictionary, units: Array) -> void:
 	for uv in units:
@@ -9071,8 +9094,10 @@ static func apply_skill_statuses(a: Dictionary, d: Dictionary, skill: Dictionary
 			if not match_id_awakened(d_pid, 48, 1, base, _personal_awakening(d)):
 				if armor == 63 or armor == 329:
 					sp_amt = int(float(sp_amt) * 0.5)
+					out["def_ice_guard"] = true
 				if m90 and passive_jlsd(d, 30, 80, base, jl_roll):
 					sp_amt = int(float(sp_amt) * 0.5)
+					out["def_ice_guard"] = true
 				if passive_person_kf(d, 99):
 					sp_amt = int(float(sp_amt) * 0.7)
 				if passive_person_kf(d, 177):
@@ -9142,8 +9167,10 @@ static func apply_skill_statuses(a: Dictionary, d: Dictionary, skill: Dictionary
 			if not match_id_awakened(d_pid, 48, 1, base, _personal_awakening(d)):
 				if armor == 62:
 					bamt = int(float(bamt) * 0.5)
+					out["def_burn_guard"] = true
 				if m90 and passive_jlsd(d, 30, 80, base, jl_roll):
 					bamt = int(float(bamt) * 0.5)
+					out["def_burn_guard"] = true
 				if passive_person_kf(d, 177):
 					bamt = int(float(bamt) * 0.85)
 				if drug_has(d, "SS"):
