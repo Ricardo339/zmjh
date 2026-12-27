@@ -103,7 +103,20 @@ function Invoke-ProjectStep([string] $step, [string[]] $arguments) {
 $configFile = "$project\project.godot"
 $testConfig = $cfg.Replace('[application]', "[application]`nconfig/use_custom_user_dir=true`nconfig/custom_user_dir_name=`"ZMJH_AndroidLayoutTests`"")
 Write-Utf8NoBom $configFile $testConfig
-Invoke-ProjectStep 'import' @('--import')
+# Godot 4.8 cold OGG reimport can occasionally hit a native heap race (0xC0000374 / 0xC0000005);
+# re-running --import resumes cleanly from already-imported files in .godot/imported.
+for ($impAttempt = 1; $impAttempt -le 3; $impAttempt++) {
+    try {
+        Invoke-ProjectStep 'import' @('--import')
+        break
+    } catch {
+        if ($impAttempt -lt 3 -and $_.Exception.Message -match 'exit=(-1073740940|-1073741819)') {
+            Write-Host "Import hit intermittent native crash on attempt $impAttempt; resuming remaining assets..."
+            continue
+        }
+        throw
+    }
+}
 if (-not $SkipTests) {
     $modes = if ($WindowsWin7) { @('Desktop') } else { @('Desktop','Android') }
     foreach ($mode in $modes) {
