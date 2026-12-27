@@ -4010,8 +4010,7 @@ func _do_rest() -> void:
 func _finish_stance(message: String, effect: String, color: Color) -> void:
 	var animation := 0.0
 	if effect != "":
-		_spawn_fx_for_ids(_actor.cell, effect, "thunder", 0.95, false)
-		animation = int(_fx.back().count) * float(_fx.back().frame_dt)
+		animation = _play_unit_eft(_actor.cell, int(effect), 0.96, -1.0, false)
 	if _ui_root != null:
 		_schedule_fx(animation, _show_stance_box.bind(message, color))
 	if _status_label != null:
@@ -8953,6 +8952,7 @@ func _resolve_extra_segment(actor: Dictionary, target: Dictionary, opts: Diction
 	# 136692–136716：程灵素的空连段仍出招；七心海棠先于逐目标伤害，影响范围外敌人。
 	if victims.is_empty() and not counter and Rules.match_id(int(actor.get("person_id", -1)), 2, _event_base()):
 		if Rules.qixin_haitang(actor, units, _event_base()) > 0:
+			_play_unit_eft(actor.cell, 64, 0.94, -1.0, false)
 			_spawn_popup(actor.cell, "七心海棠", Color(0.72, 0.86, 0.98), 1, 20)
 	var taunt_marks := TalentDefense.redirect_113(Rules, actor, victims, units, _event_base(), plan.area)
 	segment["enemy_hit_count"] = 0
@@ -9363,7 +9363,10 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 			if not bool(target.get("alive",true)): return
 		if Rules.qixin_haitang(actor,units,_event_base()) > 0:
 			segment_state.talent_attack.events.append("七心海棠")
-		for roar in TalentDefense.lion_roar(Rules, actor, skill_id_eff, units, _event_base(), att_sp_opts):
+		var lion_hits: Array = TalentDefense.lion_roar(Rules, actor, skill_id_eff, units, _event_base(), att_sp_opts)
+		if not lion_hits.is_empty() and not segment_state.talent_attack.events.has("狮王咆哮"):
+			segment_state.talent_attack.events.append("狮王咆哮")
+		for roar in lion_hits:
 			var roar_target: Dictionary = roar.unit
 			_spawn_popup(roar_target.cell, "狮王咆哮", Color(0.88, 0.70, 0.40), 2, 20)
 			if int(roar_target.get("hp", 0)) <= 0:
@@ -9376,7 +9379,10 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 				Rules.sync_target_marks(units)
 			else:
 				_recalc_unit_speed(roar_target)
-		for event in Rules.TalentAttack.bihai(Rules,actor,units,_event_base(),att_sp_opts):
+		var bihai_hits: Array = Rules.TalentAttack.bihai(Rules,actor,units,_event_base(),att_sp_opts)
+		if not bihai_hits.is_empty() and not segment_state.talent_attack.events.has("魔音·碧海潮生曲"):
+			segment_state.talent_attack.events.append("魔音·碧海潮生曲")
+		for event in bihai_hits:
 			var victim: Dictionary = event.target
 			_spawn_popup(victim.cell, "碧海潮生曲 内力-%d" % int(event.mp_loss), Color(0.45,0.72,1.0),1,20)
 			if int(event.damage) > 0:
@@ -9394,7 +9400,10 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 		if not bool(target.get("alive", true)):
 			return
 		if skill_id_eff == 73:
-			for event in Rules.TalentAttack.qixian(Rules, actor, units, _event_base(), att_sp_opts):
+			var qixian_hits: Array = Rules.TalentAttack.qixian(Rules, actor, units, _event_base(), att_sp_opts)
+			if not qixian_hits.is_empty() and not segment_state.talent_attack.events.has("七弦无形剑气"):
+				segment_state.talent_attack.events.append("七弦无形剑气")
+			for event in qixian_hits:
 				var victim: Dictionary = event.target
 				_spawn_popup(victim.cell, "七弦无形剑气 -%d" % int(event.damage), Color(0.8, 0.75, 1.0), 1, 20)
 				if int(victim.hp) <= 0:
@@ -10256,6 +10265,7 @@ func _resolve_segment_hit(actor: Dictionary, target: Dictionary, is_combo: bool,
 			"eastern":eastern, "source":source, "partner_head_id":partner_head_id, "count":count_text, "style":banner_style,
 			"follow":String(opts.get("chain_caption", "")), "ordinal":ordinal, "start":windup_start,
 			"windup":maxf(0.0, impact - windup_start), "is_combo":combo_present, "raging":is_raging_atk,
+			"is_counter":bool(opts.get("is_counter", false)),
 			"attack_type":attack_type, "primary":primary,
 			"submove_peak":bool(submove_info.get("wjsyj", false)),
 			"act_delay":int(pose_style.get("act_delay", actor.get("act_delay", 7))),
@@ -11066,7 +11076,9 @@ func _director_cues(info: Dictionary) -> Dictionary:
 	var follow := String(info.follow)
 	if not follow.is_empty() and follow != "连击":
 		tags.push_front(follow)
-	var cues := _segment_cast_cues(info.title, info.submove, state, tags, info.charged, info.eastern, info.get("actor", {}))
+	var actor_d: Dictionary = info.get("actor", {})
+	var raging_txdh: bool = bool(info.get("raging", false)) and not bool(info.get("is_counter", false)) and int(actor_d.get("ldjx", 0)) != 1
+	var cues := _segment_cast_cues(info.title, info.submove, state, tags, info.charged, info.eastern, actor_d, raging_txdh)
 	var report: Array = tags.duplicate()
 	report.append_array(state.get("talent_attack", {}).get("events", []))
 	report.append_array(state.get("cast_report_details", []))
@@ -11438,7 +11450,7 @@ func _queue_cast_audio(actor: Dictionary, skill: Dictionary, opts: Dictionary, p
 		shout_name, voice_sex))
 
 # 126048、139008 的加力特效与文字取本段实际选中的内功。避免从人物继承上一段的特效。
-func _segment_cast_cues(title: String, move: String, segment: Dictionary, tags: Array, charged := false, eastern := false, actor: Dictionary = {}) -> Dictionary:
+func _segment_cast_cues(title: String, move: String, segment: Dictionary, tags: Array, charged := false, eastern := false, actor: Dictionary = {}, raging := false) -> Dictionary:
 	var force: Dictionary = segment.get("inner_force", {})
 	var inner := int(force.get("skill", 0))
 	var rows: Array = [[], [], [], []]
@@ -11488,7 +11500,7 @@ func _segment_cast_cues(title: String, move: String, segment: Dictionary, tags: 
 			rows[1].append(tag)
 		else:
 			rows[0].append(tag)
-	var effect: int = FxMap.resolve_attacker_txdh(segment, events, actor, crit_seen, ultimate)
+	var effect: int = FxMap.resolve_attacker_txdh(segment, events, actor, crit_seen, ultimate, raging)
 	var lines := []
 	for row in rows:
 		lines.append("+".join(row))

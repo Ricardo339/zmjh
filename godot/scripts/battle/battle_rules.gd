@@ -5594,6 +5594,8 @@ static func prepare_inner_force(a: Dictionary, sid: int, base: Dictionary, segme
 		chosen = 105
 	segment["inner_force"] = force
 	segment["ngjl"] = chosen
+	if chosen == 105:
+		segment["ngjl_kuihua_override"] = true
 	return force
 
 static func attacker_special_bonus(a: Dictionary, skill: Dictionary, base: Dictionary = {}, opts: Dictionary = {}) -> Dictionary:

@@ -4,12 +4,56 @@ extends RefCounted
 ## 原版战斗单位特效（CC.TXDH / CurIDTXDH / PLAYTXDH / LoadEft）统一映射表。
 ## 严格对照 dream_v2_zh.lua 五大动画通道，纯数据驱动，无副作用，便于单测与维护。
 
-## 攻方绝技标签（War_Fight_Sub -> etf006）
-const ATTACKER_ULTIMATE_EXACT := {
-	"魔帝·吸星": 6,
-	"魔相·幻阴": 6,
+## 攻方高优覆写特效（War_Fight_Sub 在通用内功加力之后直接覆盖 CC.TXDH，对应原版精确编号）
+const ATTACKER_OVERRIDE_EFT := {
+	# L123274 / L126553..126783 / L126804 / L128451..128594 / L130879..134665 -> etf006
+	"万里独行·狂风骤雨": 6,
+	"其疾如风": 6,
+	"侵略如火": 6,
+	"动如雷震": 6,
+	"进趋如风": 6,
+	"胡刀苗剑 归真合一": 6,
+	"胡刀苗剑·归真合一": 6,
+	"归真合一": 6,
+	"天人化生·其疾如风": 6,
+	"西狂之震怒·雷霆狂啸": 6,
+	"冰蚕毒掌·冰火两重天": 6,
+	"天地倾": 6,
+	"斩棍式": 6,
+	"胡家刀法·极意": 6,
+	"越女剑法极意": 6,
+	"刺目攻击": 6,
+	"葵花神针·刺目攻击": 6,
+	"真辟邪剑法·葵花刺目": 6,
+	"盖世神拳": 6,
+	"灵犀一指": 6,
+	"剑神一笑": 6,
+	"傲世狂刀": 6,
+	"奇门无双": 6,
 	"绝世天罡": 6,
+	"毒手药王": 6,
 	"游丝飞絮": 6,
+	"会心之一击": 6,
+	# 专属覆写非 6 号特效（War_Fight_Sub 直接赋值，可覆写普通内功加力）
+	"魔音·碧海潮生曲": 39,
+	"红莲业火·烈火焚城": 58,
+	"沧海藏名·冰封万里": 58,
+	"七心海棠": 64,
+	"退寸": 72,
+	"慕容复失控": 72,
+	"重剑真传·浪如山涌剑如虹": 84,
+	"狮子吼": 85,
+	"狮王咆哮": 85,
+	"七弦无形剑气": 89,
+	"七弦无琴剑气": 89,
+	"菩提清心": 89,
+	"笑傲江湖": 89,
+	"清心普善": 89,
+	"打狗棒法绝学·天下无狗": 89,
+	"打狗棒法绝学--天下无狗": 89,
+	"暗箭·扇中钉": 89,
+	"九阳神功真传·加力": 91,
+	"乾坤大挪移真传·加力": 92,
 }
 
 const ATTACKER_ULTIMATE_PREFIXES: Array[String] = [
@@ -23,15 +67,18 @@ const ATTACKER_ULTIMATE_PREFIXES: Array[String] = [
 	"葵花神针",
 	"绝世天罡",
 	"游丝飞絮",
+	"胡家刀法·极意",
 ]
 
-## 攻方天赋/真气加力特效（War_Fight_Sub -> etfNNN，对应 == -1 时写入）
+## 攻方天赋/真气加力特效（War_Fight_Sub -> etfNNN，对应原版 == -1 时写入，不覆盖已有内功加力）
 const ATTACKER_TAG_EFT := {
+	"魔帝·吸星": 6,
+	"魔相·幻阴": 6,
+	"混元霹雳功加力": 6,
 	"丐王真气": 67,
 	"奇门奥义": 95,
 	"九阴真气": 92,
 	"紫色曼陀": 92,
-	"乾坤大挪移真传·加力": 92,
 	"化功大法": 92,
 	"重阳剑气": 93,
 	"大鹏展翅": 93,
@@ -43,18 +90,9 @@ const ATTACKER_TAG_EFT := {
 	"参合真气": 93,
 	"鹰王真气": 93,
 	"吸星大法": 93,
-	"九阳神功真传·加力": 91,
-	"混元霹雳功加力": 91,
 	"北冥神功": 90,
-	"狮子吼": 85,
-	"狮王咆哮": 85,
 	"大伏魔拳·阴极转阳": 88,
-	"退寸": 72,
-	"慕容复失控": 72,
-	"菩提清心": 89,
-	"笑傲江湖": 89,
-	"清心普善": 89,
-	"紫霞真气": 94,
+	"西狂之怒啸": 89,
 }
 
 ## 守方基础真气/阵法/内功护体（War_WugongHurtLife 前段 L97095-104950）
@@ -241,12 +279,17 @@ const TICK_EVENT_EFT := {
 	"怒气爆发": 168,
 	"豹胎易筋丸": 92,
 	"豹胎易筋丸·药力逆转": 92,
+	"觉醒62·蓄力": 85,
+	"龙象蓄力": 85,
 }
 
 ## Channel A：解析攻方本段起手特效（WAR.Person[CurID][CC.TXDH]）
-static func resolve_attacker_txdh(segment: Dictionary, tags: Array, actor: Dictionary = {}, is_crit: bool = false, ultimate_tag: String = "") -> int:
-	# 1. 标准绝技 / 显式 6 号大招特效最高优先（Lua War_Fight_Sub 39 处直接置 6）
+## 严格按原版 dream_v2_zh.lua War_Fight_Sub 的写入与覆写次序结算。
+static func resolve_attacker_txdh(segment: Dictionary, tags: Array, actor: Dictionary = {}, is_crit: bool = false, ultimate_tag: String = "", is_raging: bool = false) -> int:
+	# 1. 标准绝技 / 暴怒满气（L134665 会心之一击）/ 显式 6 号大招最高优先
 	if int(segment.get("standard_ultimate", 0)) > 0:
+		return 6
+	if is_raging:
 		return 6
 	var explicit_txdh: int = int(actor.get("txdh", -1))
 	if explicit_txdh == 6:
@@ -278,38 +321,45 @@ static func resolve_attacker_txdh(segment: Dictionary, tags: Array, actor: Dicti
 		if not mbe.is_empty():
 			all_tags.append(mbe)
 
+	# 2. 6 号绝技/六如/刺目/极意覆写（最高特效优先）
 	for tag: String in all_tags:
 		if not ultimate_tag.is_empty() and tag == ultimate_tag:
 			return 6
-		if ATTACKER_ULTIMATE_EXACT.has(tag) or tag.contains("绝技·") or tag.contains("冰火两重天"):
+		if int(ATTACKER_OVERRIDE_EFT.get(tag, -1)) == 6 or tag.contains("绝技·") or tag.contains("冰火两重天"):
 			return 6
 		for pfx: String in ATTACKER_ULTIMATE_PREFIXES:
 			if tag.begins_with(pfx):
 				return 6
 
-	# 2. 通用内功加力（Lua L126048 / L139008：85 + inner % 10）
+	# 3. 通用内功加力（Lua L126048 / L139008：85 + inner % 10；L126092 特例：葵花神功 105 -> 89）
 	var force_v: Variant = segment.get("inner_force", {})
 	var inner_id: int = int((force_v as Dictionary).get("skill", 0)) if force_v is Dictionary else 0
-	var effect: int = (85 + (inner_id % 10)) if inner_id > 0 else -1
+	var ngjl_id: int = int(segment.get("ngjl", 0))
+	var effect: int = -1
+	if bool(segment.get("ngjl_kuihua_override", false)) or ngjl_id == 105 or inner_id == 105:
+		effect = 89
+	elif inner_id > 0:
+		effect = 85 + (inner_id % 10)
+	elif ngjl_id > 0:
+		effect = 85 + (ngjl_id % 10)
 
-	# 3. 角色专属真气/天赋加力（未设内功加力时生效）
+	# 4. 专属武功/绝学覆写（Lua L126891 / L126926 / L129892..134015：在通用内功加力之后直接赋值）
+	for tag_ovr: String in all_tags:
+		if ATTACKER_OVERRIDE_EFT.has(tag_ovr):
+			effect = int(ATTACKER_OVERRIDE_EFT[tag_ovr])
+		elif tag_ovr.begins_with("蟾震九天") and effect != 6:
+			effect = 90
+		elif tag_ovr.begins_with("盲目状态"):
+			effect = 89
+
+	# 5. 角色专属真气/天赋加力（仅在尚未设置内功/覆写特效时写入，对应原版 == -1 判断）
 	if effect < 0:
 		for tag2: String in all_tags:
 			if ATTACKER_TAG_EFT.has(tag2):
 				effect = int(ATTACKER_TAG_EFT[tag2])
 				break
-			if tag2.begins_with("蟾震九天"):
-				effect = 90
-				break
-			if tag2.begins_with("盲目状态"):
-				effect = 89
-				break
 
-	# 4. 紫霞真气（未触发其他内功加力时补 etf094）
-	if effect < 0 and bool(segment.get("zxzq", false)):
-		effect = 94
-
-	# 5. 暴击加力（未设内功/真气加力时显示 etf089）
+	# 6. 暴击加力（Lua L126814-L126819：未设内功/真气加力时显示 etf089）
 	if effect < 0:
 		if is_crit:
 			effect = 89
@@ -319,7 +369,7 @@ static func resolve_attacker_txdh(segment: Dictionary, tags: Array, actor: Dicti
 					effect = 89
 					break
 
-	# 6. 规则层直写的攻方 txdh（例如清心普善/笑傲江湖 89）
+	# 7. 规则层直写的攻方 txdh（兜底）
 	if effect < 0 and explicit_txdh >= 0:
 		effect = explicit_txdh
 
