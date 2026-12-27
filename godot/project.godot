@@ -25,8 +25,6 @@ default_bus_volume_db=0.0
 Game="*res://scripts/main.gd"
 AudioManager="*res://scripts/audio/audio_manager.gd"
 ContentDB="*res://scripts/data/content_db.gd"
-ShotRunner="*res://scripts/dev/shot_runner.gd"
-VerifyRunner="*res://scripts/dev/verify_rewrite.gd"
 
 [debug]
 

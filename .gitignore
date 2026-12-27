@@ -27,6 +27,9 @@ _tmp*/
 godot_skydive_trial*/
 交接文件.md
 交接说明.md
+android/check_*.gd
+android/README.md
+godot/scripts/dev/
 
 # Large binary media / executables
 *.exe

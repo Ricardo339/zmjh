@@ -36,13 +36,12 @@
 ```text
 ├── README.md                  # 项目说明
 ├── CHANGELOG.md               # 版本更新日志
-├── android/                   # 三端自动化打包脚本、安卓导出预设、操作说明与无头校验
+├── android/                   # 三端打包脚本、安卓导出预设、图标与操作说明
 │   ├── build.ps1              # Windows / Win7 / Android 统一构建与验签脚本
 │   ├── export_presets.cfg     # Android ARM64 导出配置
-│   ├── controls.txt           # 键鼠 / 安卓触屏 / 手柄操作说明
-│   ├── check_layout.gd        # 桌面与移动端多界面布局无头校验
-│   ├── check_input.gd         # 手柄与触控输入无头校验
-│   └── check_map.gd           # 地图点选、寻路与事件互动无头校验
+│   ├── android_icon.svg       # Android 应用图标
+│   ├── android_background.svg # Android 自适应图标底图
+│   └── controls.txt           # 键鼠 / 安卓触屏 / 手柄操作说明
 └── godot/
     ├── project.godot          # Godot 4.8 工程配置
     ├── export_presets.cfg     # Windows x86_64 导出配置
@@ -51,7 +50,6 @@
         ├── audio/             # 音乐循环与音效管理
         ├── battle/            # 战棋引擎、数值规则、5 通道特效映射、特殊战、爆幕演出
         ├── data/              # 肉鸽引擎、存档、成就、录像、畅想开局与内容加载
-        ├── dev/               # 工程内置无头校验脚本（project.godot autoload）
         ├── events/            # 剧情事件上下文、解释器、战斗桥接与导演层
         ├── fx/                # 剧情黑幕与特效层
         ├── items/             # 物品使用、秘籍修炼与丹药系统
@@ -65,5 +63,5 @@
 
 1. **标准开发与 Android 构建**：安装 **Godot 4.8 stable**（Android 打包另需 JDK、Android SDK 与 Build Tools 36.1.0）；**Windows 7 通用版构建**需 **Godot 4.4.1 stable** 及对应导出模板。
 2. 如需在编辑器中运行源码，请将发行版 `逐梦江湖行-重制版.pck` 配套的资源目录放置到 `godot/assets/` 后打开 `godot/project.godot`。
-3. 三端命令行打包与自动验收见 [android/README.md](android/README.md)（执行 `powershell -File .\android\build.ps1` 并配合 `-WindowsRelease` / `-WindowsWin7` 参数）。
+3. 三端命令行打包可直接运行 `powershell -File .\android\build.ps1`（默认导出 Android ARM64，加 `-WindowsRelease` 导出 Win10/11 正式版，加 `-WindowsWin7` 导出 Win7 通用版）。
 4. 普通玩家请直接下载 [GitHub Releases](https://github.com/Ricardo339/zmjh/releases) 中对应平台的压缩包或 APK 安装运行。

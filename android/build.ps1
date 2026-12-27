@@ -117,7 +117,7 @@ for ($impAttempt = 1; $impAttempt -le 3; $impAttempt++) {
         throw
     }
 }
-if (-not $SkipTests) {
+if (-not $SkipTests -and (Test-Path -LiteralPath "$PSScriptRoot\check_layout.gd")) {
     $modes = if ($WindowsWin7) { @('Desktop') } else { @('Desktop','Android') }
     foreach ($mode in $modes) {
         $options = @('--quit-after','1200','--script',"$PSScriptRoot\check_layout.gd")
@@ -127,14 +127,18 @@ if (-not $SkipTests) {
         if (-not $summary) { throw "No successful layout report for $mode" }
         Write-Host $summary.Line
         $device = if ($mode -eq 'Desktop') { '--desktop' } else { '--mobile' }
-        Invoke-ProjectStep "Input-$mode" @('--fixed-fps','60','--quit-after','1000','--script',"$PSScriptRoot\check_input.gd",'--',$device)
-        $report = Select-String -LiteralPath "$work\Input-$mode.log" -Pattern 'Controller checks [0-9]+, failures 0'
-        if (-not $report) { throw "No successful input report for $mode" }
-        Write-Host $report.Line
-        Invoke-ProjectStep "Map-$mode" @('--fixed-fps','60','--quit-after','1500','--script',"$PSScriptRoot\check_map.gd",'--',$device)
-        $report = Select-String -LiteralPath "$work\Map-$mode.log" -Pattern 'Map checks [0-9]+, failures 0'
-        if (-not $report) { throw "No successful map report for $mode" }
-        Write-Host $report.Line
+        if (Test-Path -LiteralPath "$PSScriptRoot\check_input.gd") {
+            Invoke-ProjectStep "Input-$mode" @('--fixed-fps','60','--quit-after','1000','--script',"$PSScriptRoot\check_input.gd",'--',$device)
+            $report = Select-String -LiteralPath "$work\Input-$mode.log" -Pattern 'Controller checks [0-9]+, failures 0'
+            if (-not $report) { throw "No successful input report for $mode" }
+            Write-Host $report.Line
+        }
+        if (Test-Path -LiteralPath "$PSScriptRoot\check_map.gd") {
+            Invoke-ProjectStep "Map-$mode" @('--fixed-fps','60','--quit-after','1500','--script',"$PSScriptRoot\check_map.gd",'--',$device)
+            $report = Select-String -LiteralPath "$work\Map-$mode.log" -Pattern 'Map checks [0-9]+, failures 0'
+            if (-not $report) { throw "No successful map report for $mode" }
+            Write-Host $report.Line
+        }
     }
 }
 
