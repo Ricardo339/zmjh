@@ -1,9 +1,10 @@
-## 靠左下的触摸摇杆。只有按下圆盘的那根手指能改变方向。
+## 靠左下的触摸摇杆。只有按下摇杆捕获区的那根手指能改变方向；并提供外扩防误触屏蔽区避免与地图点选冲突。
 extends Control
 
 var axis := Vector2.ZERO
 var _finger := -1
 var _knob := Vector2.ZERO
+var released_msec: int = 0
 
 func _ready() -> void:
 	name = "TouchStick"
@@ -20,11 +21,34 @@ func _ready() -> void:
 func _has_point(point: Vector2) -> bool:
 	return point.distance_to(size * 0.5) <= size.x * 0.5
 
+## 拇指容错捕获区：圆盘外扩 32% 且延伸至左下屏边，防止拇指偏出圆边几像素漏点到地图。
+func _in_grab_zone(local: Vector2) -> bool:
+	if local.distance_to(size * 0.5) <= size.x * 0.66:
+		return true
+	var pad := size.x * 0.22
+	return local.x <= size.x + pad and local.y >= -pad
+
+## 供地图/战棋输入检查：摇杆激活中或落点在左下摇杆保护区内时一律屏蔽点地寻路。
+func blocks_point(viewport_pos: Vector2) -> bool:
+	if not is_visible_in_tree():
+		return false
+	if _finger >= 0:
+		return true
+	var local := get_global_transform_with_canvas().affine_inverse() * viewport_pos
+	var guard := MobileUI.size_for(68, 52)
+	return local.x <= size.x + guard and local.y >= -guard
+
+## 刚松开摇杆后的短暂保护窗，防止拇指抬起换手时误触地图寻路。
+func recently_released(window_ms: int = 250) -> bool:
+	return released_msec > 0 and (Time.get_ticks_msec() - released_msec) < window_ms
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
 		reset()
 
 func reset() -> void:
+	if _finger >= 0:
+		released_msec = Time.get_ticks_msec()
 	_finger = -1
 	axis = Vector2.ZERO
 	_knob = Vector2.ZERO
@@ -36,7 +60,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
 		var local := get_global_transform_with_canvas().affine_inverse() * t.position
-		if t.pressed and not t.canceled and _finger == -1 and _has_point(local):
+		if t.pressed and not t.canceled and _finger == -1 and _in_grab_zone(local):
 			_finger = t.index
 			_move(local)
 		elif t.index == _finger and (t.canceled or not t.pressed):
@@ -47,7 +71,7 @@ func _input(event: InputEvent) -> void:
 		_move(get_global_transform_with_canvas().affine_inverse() * event.position)
 	else:
 		return
-	# 这里独占真实触摸，Godot 合成的鼠标事件也会被圆形 Control 拦下。
+	# 这里独占真实触摸，Godot 合成的鼠标事件也会被摇杆区拦下。
 	get_viewport().set_input_as_handled()
 
 func _move(local: Vector2) -> void:

@@ -107,14 +107,14 @@ Invoke-ProjectStep 'import' @('--import')
 if (-not $SkipTests) {
     $modes = if ($WindowsWin7) { @('Desktop') } else { @('Desktop','Android') }
     foreach ($mode in $modes) {
-        $options = @('--quit-after','500','--script',"$PSScriptRoot\check_layout.gd")
+        $options = @('--quit-after','1200','--script',"$PSScriptRoot\check_layout.gd")
         if ($mode -eq 'Desktop') { $options += @('--','--desktop') }
         Invoke-ProjectStep $mode $options
         $summary = Select-String -LiteralPath "$work\$mode.log" -Pattern "$mode layout: [0-9]+ screens, 0 failures"
         if (-not $summary) { throw "No successful layout report for $mode" }
         Write-Host $summary.Line
         $device = if ($mode -eq 'Desktop') { '--desktop' } else { '--mobile' }
-        Invoke-ProjectStep "Input-$mode" @('--fixed-fps','60','--quit-after','750','--script',"$PSScriptRoot\check_input.gd",'--',$device)
+        Invoke-ProjectStep "Input-$mode" @('--fixed-fps','60','--quit-after','1000','--script',"$PSScriptRoot\check_input.gd",'--',$device)
         $report = Select-String -LiteralPath "$work\Input-$mode.log" -Pattern 'Controller checks [0-9]+, failures 0'
         if (-not $report) { throw "No successful input report for $mode" }
         Write-Host $report.Line

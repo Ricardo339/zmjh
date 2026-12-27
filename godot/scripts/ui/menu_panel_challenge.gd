@@ -74,7 +74,8 @@ func open_challenge(menu: Array, headers: Array = DEFAULT_HEADERS) -> void:
 		if not _cols[c].is_empty():
 			_empty = false
 			break
-	_begin(1160.0)
+	var mob := MobileUI.active
+	_begin(float(MobileUI.size_for(1460, 1340)) if mob else 1160.0)
 	_box.add_child(_title_label("选择挑战"))
 	if _empty:
 		_box.add_child(_make_label("当前没有可挑战的项目。", 18, UITheme.SW_INK_MUTED, HORIZONTAL_ALIGNMENT_CENTER))
@@ -90,16 +91,18 @@ func open_challenge(menu: Array, headers: Array = DEFAULT_HEADERS) -> void:
 			_cx = c
 			break
 	_cy = 0
+	var cell_w := 196.0 if mob else 132.0
+	var cell_h := 54.0 if mob else 32.0
 	var grid := GridContainer.new()
 	grid.columns = COLS
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 2)
+	grid.add_theme_constant_override("h_separation", 12 if mob else 10)
+	grid.add_theme_constant_override("v_separation", 6 if mob else 2)
 	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_buttons.clear()
 	_buttons.resize(COLS * ROWS_PER_COL)
 	for c in COLS:
 		var hl := _make_label(str(_headers[c]), 16, UITheme.SW_CINNABAR, HORIZONTAL_ALIGNMENT_CENTER)
-		hl.custom_minimum_size = Vector2(132, 0)
+		hl.custom_minimum_size = Vector2(cell_w, 0)
 		grid.add_child(hl)
 	for r in ROWS_PER_COL:
 		for c in COLS:
@@ -108,18 +111,29 @@ func open_challenge(menu: Array, headers: Array = DEFAULT_HEADERS) -> void:
 				var item: Dictionary = _cols[c][r]
 				var b := Button.new()
 				b.focus_mode = Control.FOCUS_NONE
-				b.custom_minimum_size = Vector2(132, 32)
+				b.custom_minimum_size = Vector2(cell_w, cell_h)
 				b.clip_text = true
-				b.add_theme_font_size_override("font_size", 15)
+				b.add_theme_font_size_override("font_size", MobileUI.size_for(21, 18) if mob else 15)
 				b.text = str(item["text"])
 				b.pressed.connect(_on_cell_pressed.bind(c, r))
 				grid.add_child(b)
 				_buttons[idx] = b
 			else:
 				var spacer := Control.new()
-				spacer.custom_minimum_size = Vector2(132, 32)
+				spacer.custom_minimum_size = Vector2(cell_w, cell_h)
 				grid.add_child(spacer)
-	_box.add_child(grid)
+	if mob:
+		var cscroll := ScrollContainer.new()
+		cscroll.custom_minimum_size = Vector2(float(MobileUI.size_for(1400, 1280)), float(MobileUI.size_for(560, 620)))
+		MobileUI.touch_scroll(cscroll)
+		cscroll.add_child(grid)
+		_box.add_child(cscroll)
+		var cfoot := HBoxContainer.new()
+		cfoot.alignment = BoxContainer.ALIGNMENT_CENTER
+		cfoot.add_child(_make_button("返回", func() -> void: cancel(), Vector2(150, 54), "celadon"))
+		_box.add_child(cfoot)
+	else:
+		_box.add_child(grid)
 	_box.add_child(_hint_label("空格确认 · 回车辅助 · 方向键选择 · Esc 返回"))
 	_refresh()
 

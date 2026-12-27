@@ -87,24 +87,29 @@ func open_trade(title: String, items: Array, currency: Dictionary,
 		if not it.has("id"):
 			it["id"] = -1
 	_confirm_label = confirm_label_for(title)
-	_begin(820.0)
+	var mob := MobileUI.active
+	_begin(float(MobileUI.size_for(1220, 1020)) if mob else 820.0)
 	_box.add_child(_title_label(title if not title.is_empty() else "交易"))
-	_money_label = _make_label("", 18, UITheme.SW_CINNABAR, HORIZONTAL_ALIGNMENT_CENTER)
+	_money_label = _make_label("", MobileUI.size_for(24, 21) if mob else 18, UITheme.SW_CINNABAR, HORIZONTAL_ALIGNMENT_CENTER)
 	_box.add_child(_money_label)
 	var hdr := HBoxContainer.new()
-	hdr.add_theme_constant_override("separation", 8)
-	var w_name := 210.0
+	hdr.add_theme_constant_override("separation", 12 if mob else 8)
+	var w_name := (340.0 if MobileUI.phone else 290.0) if mob else 210.0
+	var w_col := 120.0 if mob else 84.0
 	var lbl_name := _make_label(str(_headers[0]) if _headers.size() > 0 else "物品", 14, UITheme.SW_INK_MUTED)
 	lbl_name.custom_minimum_size = Vector2(w_name, 0)
 	hdr.add_child(lbl_name)
 	for h in _headers.size() - 1:
 		var hl := _make_label(str(_headers[h + 1]), 14, UITheme.SW_INK_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-		hl.custom_minimum_size = Vector2(84, 0)
+		hl.custom_minimum_size = Vector2(180.0 if (mob and h == 1) else w_col, 0)
 		hdr.add_child(hl)
 	_box.add_child(hdr)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(760, minf(340.0, float(maxi(1, _items.size())) * 52.0 + 8.0))
+	var row_h := 72.0 if mob else 52.0
+	scroll.custom_minimum_size = Vector2(float(MobileUI.size_for(1160, 960)) if mob else 760.0, minf(440.0 if mob else 340.0, float(maxi(1, _items.size())) * row_h + 10.0))
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	if mob:
+		MobileUI.touch_scroll(scroll)
 	_box.add_child(scroll)
 	_list = VBoxContainer.new()
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -128,22 +133,28 @@ func open_trade(title: String, items: Array, currency: Dictionary,
 		nm.clip_text = true
 		rowbox.add_child(nm)
 		var price_l := _make_label(str(int(it["price"])), 16, UITheme.SW_INK, HORIZONTAL_ALIGNMENT_CENTER)
-		price_l.custom_minimum_size = Vector2(84, 0)
+		price_l.custom_minimum_size = Vector2(w_col, 0)
 		rowbox.add_child(price_l)
 		if _headers.size() >= 3:
-			rowbox.add_child(_make_button("−", _adjust_row.bind(i, -1), Vector2(34, 34), "celadon"))
+			var minus_btn := _make_button("−", _adjust_row.bind(i, -1), Vector2(34, 34), "celadon")
+			if mob:
+				minus_btn.custom_minimum_size = Vector2(58, 52)
+			rowbox.add_child(minus_btn)
 		var num_l := _make_label("0", 18, UITheme.SW_CINNABAR, HORIZONTAL_ALIGNMENT_CENTER)
-		num_l.custom_minimum_size = Vector2(46, 0)
+		num_l.custom_minimum_size = Vector2(64 if mob else 46, 0)
 		rowbox.add_child(num_l)
 		if _headers.size() >= 3:
-			rowbox.add_child(_make_button("＋", _adjust_row.bind(i, 1), Vector2(34, 34), "celadon"))
+			var plus_btn := _make_button("＋", _adjust_row.bind(i, 1), Vector2(34, 34), "celadon")
+			if mob:
+				plus_btn.custom_minimum_size = Vector2(58, 52)
+			rowbox.add_child(plus_btn)
 		var hold_l := _make_label(str(int(it["hold"])), 16, UITheme.SW_INK, HORIZONTAL_ALIGNMENT_CENTER)
-		hold_l.custom_minimum_size = Vector2(84, 0)
+		hold_l.custom_minimum_size = Vector2(w_col, 0)
 		rowbox.add_child(hold_l)
 		var total_l: Label = null
 		if _headers.size() >= 5 or (it.get("total", null) != null):
 			total_l = _make_label("", 15, UITheme.SW_INK_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-			total_l.custom_minimum_size = Vector2(84, 0)
+			total_l.custom_minimum_size = Vector2(w_col, 0)
 			rowbox.add_child(total_l)
 		# 点击行名/行框选择该行
 		nm.mouse_filter = Control.MOUSE_FILTER_STOP

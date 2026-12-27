@@ -62,16 +62,33 @@ func _build() -> void:
 	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(veil)
 
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
-
+	var host: Control
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(960, 650)
-	card.add_theme_stylebox_override("panel", UITheme.sw_card_style(
-		Color(UITheme.SW_IVORY_PURE.r, UITheme.SW_IVORY_PURE.g, UITheme.SW_IVORY_PURE.b, 0.97),
-		UITheme.SW_BRASS, 2, 24, 18, 22, 8))
-	center.add_child(card)
+	if MobileUI.active:
+		var margin := MarginContainer.new()
+		margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+		margin.add_theme_constant_override("margin_left", MobileUI.size_for(28, 36))
+		margin.add_theme_constant_override("margin_right", MobileUI.size_for(28, 36))
+		margin.add_theme_constant_override("margin_top", MobileUI.size_for(18, 26))
+		margin.add_theme_constant_override("margin_bottom", MobileUI.size_for(18, 26))
+		add_child(margin)
+		MobileUI.protect_edges(margin)
+		host = margin
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel", UITheme.sw_card_style(
+			Color(UITheme.SW_IVORY_PURE.r, UITheme.SW_IVORY_PURE.g, UITheme.SW_IVORY_PURE.b, 0.97),
+			UITheme.SW_BRASS, 2, 22, 16, 20, 8))
+	else:
+		var center := CenterContainer.new()
+		center.set_anchors_preset(Control.PRESET_FULL_RECT)
+		add_child(center)
+		host = center
+		card.custom_minimum_size = Vector2(960, 650)
+		card.add_theme_stylebox_override("panel", UITheme.sw_card_style(
+			Color(UITheme.SW_IVORY_PURE.r, UITheme.SW_IVORY_PURE.g, UITheme.SW_IVORY_PURE.b, 0.97),
+			UITheme.SW_BRASS, 2, 24, 18, 22, 8))
+	host.add_child(card)
 
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 12)
@@ -83,7 +100,7 @@ func _build() -> void:
 	col.add_child(top_row)
 
 	var seal := PanelContainer.new()
-	seal.custom_minimum_size = Vector2(40, 40)
+	seal.custom_minimum_size = Vector2(46, 46) if MobileUI.active else Vector2(40, 40)
 	seal.add_theme_stylebox_override("panel", UITheme.sw_pill_style(
 		UITheme.SW_CINNABAR, UITheme.SW_BRASS_LIGHT, 1, 4, 4))
 	top_row.add_child(seal)
@@ -91,7 +108,7 @@ func _build() -> void:
 	seal_lbl.text = "行"
 	seal_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	seal_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	seal_lbl.add_theme_font_size_override("font_size", 18)
+	seal_lbl.add_theme_font_size_override("font_size", 24 if MobileUI.active else 18)
 	seal_lbl.add_theme_color_override("font_color", UITheme.SW_IVORY_PURE)
 	seal.add_child(seal_lbl)
 
@@ -102,35 +119,45 @@ func _build() -> void:
 
 	var title := Label.new()
 	title.text = "马车 · 千里驿传"
-	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_font_size_override("font_size", MobileUI.size_for(32, 26) if MobileUI.active else 24)
 	title.add_theme_color_override("font_color", UITheme.SW_INK)
 	title_box.add_child(title)
 
 	var hint := Label.new()
 	hint.text = "大地图驿传 · 灰色站点尚未开放 · 选择开放站点后抵达场景入口"
 	hint.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
-	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_font_size_override("font_size", MobileUI.size_for(21, 18) if MobileUI.active else 12)
+	if MobileUI.active:
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title_box.add_child(hint)
 
 	var back := Button.new()
-	back.text = "返回 (Esc)"
-	back.custom_minimum_size = Vector2(118, 38)
-	back.add_theme_font_size_override("font_size", 14)
+	back.text = "返回" if MobileUI.active else "返回 (Esc)"
+	back.custom_minimum_size = Vector2(148, MobileUI.size_for(58, 48)) if MobileUI.active else Vector2(118, 38)
+	back.add_theme_font_size_override("font_size", MobileUI.size_for(26, 21) if MobileUI.active else 14)
 	UITheme.style_sw_button(back, "normal", 16, 8)
 	back.pressed.connect(_cancel_or_hide)
 	top_row.add_child(back)
 
 	# 分类页签 + 搜索栏
-	var filter_row := HBoxContainer.new()
-	filter_row.add_theme_constant_override("separation", 8)
+	var filter_row: Container
+	if MobileUI.active:
+		var flow := HFlowContainer.new()
+		flow.add_theme_constant_override("h_separation", 10)
+		flow.add_theme_constant_override("v_separation", 8)
+		filter_row = flow
+	else:
+		var hbox := HBoxContainer.new()
+		hbox.add_theme_constant_override("separation", 8)
+		filter_row = hbox
 	col.add_child(filter_row)
 
 	_tab_buttons.clear()
 	for i in CATEGORIES.size():
 		var tb := Button.new()
 		tb.text = CATEGORIES[i]
-		tb.custom_minimum_size = Vector2(90, 32)
-		tb.add_theme_font_size_override("font_size", 13)
+		tb.custom_minimum_size = Vector2(MobileUI.size_for(148, 128), MobileUI.size_for(52, 44)) if MobileUI.active else Vector2(90, 32)
+		tb.add_theme_font_size_override("font_size", MobileUI.size_for(23, 19) if MobileUI.active else 13)
 		var idx: int = i
 		tb.pressed.connect(func():
 			_active_category = idx
@@ -149,7 +176,9 @@ func _build() -> void:
 
 	_search_edit = LineEdit.new()
 	_search_edit.placeholder_text = "搜索场景名称或编号…"
-	_search_edit.custom_minimum_size = Vector2(230, 34)
+	_search_edit.custom_minimum_size = Vector2(MobileUI.size_for(420, 320), MobileUI.size_for(54, 46)) if MobileUI.active else Vector2(230, 34)
+	if MobileUI.active:
+		_search_edit.add_theme_font_size_override("font_size", MobileUI.size_for(23, 19))
 	_search_edit.clear_button_enabled = true
 	_search_edit.text_changed.connect(func(_t): _populate())
 	_search_edit.gui_input.connect(_on_search_gui_input)
@@ -157,7 +186,7 @@ func _build() -> void:
 	visibility_changed.connect(_on_visibility_changed)
 
 	_count_label = Label.new()
-	_count_label.add_theme_font_size_override("font_size", 13)
+	_count_label.add_theme_font_size_override("font_size", MobileUI.size_for(23, 19) if MobileUI.active else 13)
 	_count_label.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
 	_count_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	search_row.add_child(_count_label)
@@ -168,15 +197,18 @@ func _build() -> void:
 	col.add_child(div)
 
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(900, 386)
+	scroll.custom_minimum_size = Vector2.ZERO if MobileUI.active else Vector2(900, 386)
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	if MobileUI.active:
+		MobileUI.touch_scroll(scroll)
 	col.add_child(scroll)
 
 	_grid = GridContainer.new()
-	_grid.columns = 3
-	_grid.add_theme_constant_override("h_separation", 10)
-	_grid.add_theme_constant_override("v_separation", 8)
+	_grid.columns = (2 if MobileUI.phone else 3) if MobileUI.active else 3
+	_grid.add_theme_constant_override("h_separation", 14 if MobileUI.active else 10)
+	_grid.add_theme_constant_override("v_separation", 12 if MobileUI.active else 8)
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_grid)
 
@@ -187,6 +219,9 @@ func _build() -> void:
 	warning.text = "进入东海仙灵岛将无法返回，是否确认？"
 	warning.add_theme_color_override("font_color", UITheme.SW_CINNABAR)
 	warning.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if MobileUI.active:
+		warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		warning.add_theme_font_size_override("font_size", MobileUI.size_for(24, 20))
 	_confirm_row.add_child(warning)
 	var confirm := Button.new()
 	confirm.text = "确认启程"
@@ -198,6 +233,8 @@ func _build() -> void:
 	UITheme.style_sw_button(cancel, "normal", 14, 7)
 	cancel.pressed.connect(_cancel_or_hide)
 	_confirm_row.add_child(cancel)
+	if MobileUI.active:
+		MobileUI.readable(_confirm_row, MobileUI.size_for(24, 20), MobileUI.size_for(58, 48))
 	_confirm_row.hide()
 
 func _refresh_tab_styles() -> void:
@@ -229,12 +266,12 @@ func _populate() -> void:
 				continue
 
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(288, 40)
+		btn.custom_minimum_size = Vector2(0, MobileUI.size_for(72, 58)) if MobileUI.active else Vector2(288, 40)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		btn.clip_text = true
-		btn.add_theme_font_size_override("font_size", 14)
-		UITheme.style_sw_button(btn, "normal", 14, 7)
+		btn.add_theme_font_size_override("font_size", MobileUI.size_for(26, 21) if MobileUI.active else 14)
+		UITheme.style_sw_button(btn, "normal", 18 if MobileUI.active else 14, 10 if MobileUI.active else 7)
 		btn.disabled = not station_unlocked(sid)
 		btn.text = "%03d · %s%s" % [sid, scene_name, " · 未开放" if btn.disabled else ""]
 		btn.tooltip_text = scene_name

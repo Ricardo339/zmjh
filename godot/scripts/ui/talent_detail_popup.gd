@@ -63,7 +63,7 @@ func _ensure_ui() -> void:
 	add_child(center)
 
 	_card = PanelContainer.new()
-	_card.custom_minimum_size = Vector2(760, 580)
+	_card.custom_minimum_size = Vector2(MobileUI.size_for(1220, 1000), MobileUI.size_for(780, 720)) if MobileUI.active else Vector2(760, 580)
 	_card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_card.add_theme_stylebox_override("panel", UITheme.sw_card_style(
@@ -89,13 +89,13 @@ func _ensure_ui() -> void:
 	header_panel.add_child(header_hbox)
 
 	var port_frame := PanelContainer.new()
-	port_frame.custom_minimum_size = Vector2(96, 96)
+	port_frame.custom_minimum_size = Vector2(114, 114) if MobileUI.active else Vector2(96, 96)
 	port_frame.add_theme_stylebox_override("panel", UITheme.sw_card_style(
 		UITheme.SW_IVORY, UITheme.SW_BRASS, 2, 4, 4, 12, 2))
 	header_hbox.add_child(port_frame)
 
 	_portrait = TextureRect.new()
-	_portrait.custom_minimum_size = Vector2(86, 86)
+	_portrait.custom_minimum_size = Vector2(104, 104) if MobileUI.active else Vector2(86, 86)
 	_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	port_frame.add_child(_portrait)
@@ -110,7 +110,7 @@ func _ensure_ui() -> void:
 	info_vbox.add_child(top_row)
 
 	_name_label = Label.new()
-	_name_label.add_theme_font_size_override("font_size", 24)
+	_name_label.add_theme_font_size_override("font_size", MobileUI.size_for(32, 26) if MobileUI.active else 24)
 	_name_label.add_theme_color_override("font_color", UITheme.SW_INK)
 	if font != null:
 		_name_label.add_theme_font_override("font", font)
@@ -121,7 +121,7 @@ func _ensure_ui() -> void:
 		Color(UITheme.SW_CELADON, 0.72), Color(0.106, 0.451, 0.337, 0.65), 1, 12, 4))
 	top_row.add_child(_talent_badge)
 	_talent_label = Label.new()
-	_talent_label.add_theme_font_size_override("font_size", 14)
+	_talent_label.add_theme_font_size_override("font_size", MobileUI.size_for(22, 18) if MobileUI.active else 14)
 	_talent_label.add_theme_color_override("font_color", Color("#165B44"))
 	if font != null:
 		_talent_label.add_theme_font_override("font", font)
@@ -132,22 +132,26 @@ func _ensure_ui() -> void:
 		Color(0.87, 0.82, 0.70, 0.95), UITheme.SW_BRASS, 1, 12, 4))
 	top_row.add_child(_title_pill)
 	_title_label = Label.new()
-	_title_label.add_theme_font_size_override("font_size", 14)
+	_title_label.add_theme_font_size_override("font_size", MobileUI.size_for(22, 18) if MobileUI.active else 14)
 	_title_label.add_theme_color_override("font_color", Color("#8A5D12"))
 	if font != null:
 		_title_label.add_theme_font_override("font", font)
 	_title_pill.add_child(_title_label)
 
 	_vitals_label = Label.new()
-	_vitals_label.add_theme_font_size_override("font_size", 16)
+	_vitals_label.add_theme_font_size_override("font_size", MobileUI.size_for(23, 19) if MobileUI.active else 16)
 	_vitals_label.add_theme_color_override("font_color", UITheme.SW_INK_SOFT)
+	if MobileUI.active:
+		_vitals_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if font != null:
 		_vitals_label.add_theme_font_override("font", font)
 	info_vbox.add_child(_vitals_label)
 
 	_rates_label = Label.new()
-	_rates_label.add_theme_font_size_override("font_size", 15)
+	_rates_label.add_theme_font_size_override("font_size", MobileUI.size_for(22, 18) if MobileUI.active else 15)
 	_rates_label.add_theme_color_override("font_color", UITheme.SW_CINNABAR)
+	if MobileUI.active:
+		_rates_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if font != null:
 		_rates_label.add_theme_font_override("font", font)
 	info_vbox.add_child(_rates_label)
@@ -155,7 +159,7 @@ func _ensure_ui() -> void:
 	# 分隔标题
 	var sec_hdr := Label.new()
 	sec_hdr.text = "天赋秘传 · 武道卷宗"
-	sec_hdr.add_theme_font_size_override("font_size", 16)
+	sec_hdr.add_theme_font_size_override("font_size", MobileUI.size_for(22, 18) if MobileUI.active else 16)
 	sec_hdr.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
 	if font != null:
 		sec_hdr.add_theme_font_override("font", font)
@@ -208,9 +212,9 @@ func _ensure_ui() -> void:
 	root_vbox.add_child(foot)
 
 	var hint := Label.new()
-	hint.text = "按 Esc 或右键空白处合卷"
+	hint.text = "轻触空白处或点合卷关闭" if MobileUI.active else "按 Esc 或右键空白处合卷"
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hint.add_theme_font_size_override("font_size", 14)
+	hint.add_theme_font_size_override("font_size", MobileUI.size_for(20, 17) if MobileUI.active else 14)
 	hint.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
 	if font != null:
 		hint.add_theme_font_override("font", font)
@@ -218,8 +222,8 @@ func _ensure_ui() -> void:
 
 	_close_btn = Button.new()
 	_close_btn.text = "合卷关闭"
-	_close_btn.custom_minimum_size = Vector2(140, 40)
-	_close_btn.add_theme_font_size_override("font_size", 16)
+	_close_btn.custom_minimum_size = Vector2(180, MobileUI.size_for(58, 48)) if MobileUI.active else Vector2(140, 40)
+	_close_btn.add_theme_font_size_override("font_size", MobileUI.size_for(24, 20) if MobileUI.active else 16)
 	UITheme.style_sw_button(_close_btn, "ink", 18, 8)
 	_close_btn.pressed.connect(close_popup)
 	foot.add_child(_close_btn)

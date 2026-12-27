@@ -40,13 +40,83 @@ func _initialize() -> void:
 					_fail("畅想入口或性别栏状态不正确")
 			panel.queue_free()
 			await process_frame
-		for name in ["save_load_panel", "boss_rush_panel"]:
+		for name in ["save_load_panel", "boss_rush_panel", "achievement_panel", "replay_panel"]:
 			var panel = load("res://scripts/ui/" + name + ".gd").new()
 			vp.add_child(panel)
 			panel.open()
 			await _check(panel, vp, name)
 			panel.queue_free()
 			await process_frame
+		# 马车驿传面板（重点检查安卓手机/平板字号、触控高度与无越界）
+		var tp = load("res://scripts/ui/transport_panel.gd").new()
+		vp.add_child(tp)
+		tp.show()
+		await _check(tp, vp, "transport_panel")
+		if not is_desktop:
+			var min_station_font := 999
+			for b in tp._grid.get_children():
+				if b is Button:
+					min_station_font = mini(min_station_font, (b as Button).get_theme_font_size("font_size"))
+			var expect_font := 24 if mobile.phone else 20
+			if min_station_font < expect_font:
+				_fail("马车站点字号过小 %s: got=%d expect>=%d" % [viewport_size, min_station_font, expect_font])
+		tp.queue_free()
+		await process_frame
+		# 天赋详情弹窗 + 肉鸽选卡 + 通关结局 + 交易/选队员/物品格/数字输入/演武挑战
+		var td = load("res://scripts/ui/talent_detail_popup.gd").new()
+		vp.add_child(td)
+		td.open_person(0, {"姓名": "陆离", "生命": 500, "生命最大值": 500, "内力": 400, "内力最大值": 400})
+		await _check(td, vp, "talent_detail_popup")
+		td.queue_free()
+		await process_frame
+		var rg = load("res://scripts/ui/rogue_selection_panel.gd").new()
+		var rg_ids: Array[int] = [1, 2, 3]
+		rg.setup(rg_ids, {})
+		vp.add_child(rg)
+		await _check(rg, vp, "rogue_selection_panel")
+		rg.queue_free()
+		await process_frame
+		var trade = load("res://scripts/ui/menu_panel_trade.gd").new()
+		vp.add_child(trade)
+		trade.open_trade("客栈商店", [{"id": 1, "name": "小还丹", "price": 50, "hold": 2, "total": 5}, {"id": 2, "name": "玉真散", "price": 120, "hold": 0, "total": 3}], {"val": 500, "name": "银两"}, trade.SHOP_HEADERS)
+		await _check(trade, vp, "menu_panel_trade")
+		trade.queue_free()
+		await process_frame
+		var team = load("res://scripts/ui/menu_panel_team.gd").new()
+		vp.add_child(team)
+		team.open_team([{"name": "陆离", "slot": 1}, {"name": "黄蓉", "slot": 2}], "选择队员", true)
+		await _check(team, vp, "menu_panel_team")
+		team.queue_free()
+		await process_frame
+		var ig = load("res://scripts/ui/menu_panel_item_grid.gd").new()
+		vp.add_child(ig)
+		ig.open_items([1, 2, 3, 4, 5, 6], [2, 1, 5, 3, 1, 4], "选择物品", true, {1: "小还丹", 2: "大还丹", 3: "玉真散", 4: "金创药", 5: "九转熊蛇丸", 6: "生生造化丹"})
+		await _check(ig, vp, "menu_panel_item_grid")
+		ig.queue_free()
+		await process_frame
+		var nump = load("res://scripts/ui/menu_panel_input_num.gd").new()
+		vp.add_child(nump)
+		nump.open_input("卖出数量", 1, 99, true, 1)
+		await _check(nump, vp, "menu_panel_input_num")
+		nump.queue_free()
+		await process_frame
+		var chp = load("res://scripts/ui/menu_panel_challenge.gd").new()
+		vp.add_child(chp)
+		chp.open_challenge([{"text": "少林罗汉阵", "flag": 0, "value": 1, "col": 1}, {"text": "武当真武阵", "flag": 0, "value": 2, "col": 2}])
+		await _check(chp, vp, "menu_panel_challenge")
+		chp.queue_free()
+		await process_frame
+		var ep = load("res://scripts/ui/ending_panel.gd").new()
+		vp.add_child(ep)
+		await _check(ep, vp, "ending_panel")
+		ep.queue_free()
+		await process_frame
+		var cp = load("res://scripts/ui/cheat_panel.gd").new()
+		vp.add_child(cp)
+		cp.open_panel()
+		await _check(cp, vp, "cheat_panel")
+		cp.queue_free()
+		await process_frame
 		var battle = load("res://scenes/battle.tscn").instantiate()
 		if not battle.has_method("_build_ui"):
 			_fail("战斗脚本未能加载")
@@ -67,7 +137,7 @@ func _initialize() -> void:
 	root.get_node("AudioManager").stop_bgm()
 	await create_timer(0.5).timeout
 	print("%s layout: %d screens, %d failures" % ["Desktop" if is_desktop else "Android", checked, failures])
-	quit(0 if failures == 0 and checked == sizes.size() * 11 else 1)
+	quit(0 if failures == 0 and checked == sizes.size() * 23 else 1)
 
 func _fail(message: String) -> void:
 	failures += 1

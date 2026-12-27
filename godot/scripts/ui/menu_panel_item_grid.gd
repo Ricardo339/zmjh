@@ -65,7 +65,7 @@ func open_items(ids: Array, counts: Array, title: String = "选择物品",
 	_icons = icons
 	_index = 0
 	_page = 0
-	_begin(1300.0)
+	_begin(float(MobileUI.size_for(1420, 1320)) if MobileUI.active else 1300.0)
 	_box.add_child(_title_label(title if not title.is_empty() else "选择物品"))
 	if _ids.is_empty():
 		var empty := _make_label("没有可选择的物品。", 18, UITheme.SW_INK_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
@@ -76,23 +76,32 @@ func open_items(ids: Array, counts: Array, title: String = "选择物品",
 		_box.add_child(foot)
 		return
 	_grid = GridContainer.new()
-	_grid.columns = COLS
-	_grid.add_theme_constant_override("h_separation", 4)
-	_grid.add_theme_constant_override("v_separation", 4)
-	_box.add_child(_grid)
+	_grid.columns = 5 if MobileUI.active else COLS
+	_grid.add_theme_constant_override("h_separation", 10 if MobileUI.active else 4)
+	_grid.add_theme_constant_override("v_separation", 8 if MobileUI.active else 4)
+	if MobileUI.active:
+		_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var gscroll := ScrollContainer.new()
+		gscroll.custom_minimum_size = Vector2(float(MobileUI.size_for(1360, 1260)), float(MobileUI.size_for(390, 440)))
+		gscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		MobileUI.touch_scroll(gscroll)
+		gscroll.add_child(_grid)
+		_box.add_child(gscroll)
+	else:
+		_box.add_child(_grid)
 	var pager := HBoxContainer.new()
 	pager.alignment = BoxContainer.ALIGNMENT_CENTER
 	pager.add_theme_constant_override("separation", 12)
 	_prev_btn = _make_button("‹ 上一页", func() -> void: _turn_page(-1), Vector2(96, 32))
 	pager.add_child(_prev_btn)
 	_pager_label = _make_label("", 14, UITheme.SW_INK_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	_pager_label.custom_minimum_size = Vector2(120, 0)
+	_pager_label.custom_minimum_size = Vector2(160 if MobileUI.active else 120, 0)
 	pager.add_child(_pager_label)
 	_next_btn = _make_button("下一页 ›", func() -> void: _turn_page(1), Vector2(96, 32))
 	pager.add_child(_next_btn)
 	_box.add_child(pager)
 	var detail_panel := PanelContainer.new()
-	detail_panel.custom_minimum_size = Vector2(1240, 70)
+	detail_panel.custom_minimum_size = Vector2(float(MobileUI.size_for(1360, 1260)) if MobileUI.active else 1240.0, 88.0 if MobileUI.active else 70.0)
 	var dsb: StyleBoxFlat = UITheme.sw_card_style(
 		Color(UITheme.SW_IVORY, 0.94), Color(UITheme.SW_BRASS, 0.48), 1, 14, 10, 14, 2)
 	detail_panel.add_theme_stylebox_override("panel", dsb)
@@ -144,20 +153,24 @@ func _refresh() -> void:
 		c.queue_free()
 	_page = clampi(floori(float(_index) / float(PAGE_SIZE)), 0, _page_count() - 1)
 	var start := _page * PAGE_SIZE
+	var cell_sz := Vector2(246, 86) if MobileUI.active else SLOT_SIZE
 	for k in PAGE_SIZE:
 		var gi := start + k
 		if gi >= _ids.size():
 			var spacer := Control.new()
-			spacer.custom_minimum_size = SLOT_SIZE
+			spacer.custom_minimum_size = cell_sz
 			_grid.add_child(spacer)
 			continue
 		var tid := _ids[gi]
 		var count := _counts[gi]
 		var b := Button.new()
-		b.custom_minimum_size = SLOT_SIZE
+		b.custom_minimum_size = cell_sz
+		if MobileUI.active:
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.clip_text = true
 		b.focus_mode = Control.FOCUS_NONE
 		b.text = _slot_text(tid, count)
-		b.add_theme_font_size_override("font_size", 13)
+		b.add_theme_font_size_override("font_size", MobileUI.size_for(22, 18) if MobileUI.active else 13)
 		var selected := gi == _index
 		b.add_theme_stylebox_override("normal", UITheme.sw_disc_style(selected, false, true))
 		b.add_theme_stylebox_override("hover", UITheme.sw_disc_style(selected, true, true))

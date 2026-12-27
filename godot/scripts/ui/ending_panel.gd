@@ -37,7 +37,7 @@ func _build() -> void:
 
 	var card := PanelContainer.new()
 	card.name = "EndingCard"
-	card.custom_minimum_size = Vector2(860, 0)
+	card.custom_minimum_size = Vector2(MobileUI.size_for(1120, 960) if MobileUI.active else 860, 0)
 	card.add_theme_stylebox_override("panel", UITheme.sw_card_style(
 		Color(UITheme.SW_IVORY_PURE, 0.97), UITheme.SW_BRASS, 2, 28, 24, 28, 10))
 	center.add_child(card)
@@ -120,6 +120,8 @@ func _build() -> void:
 	UITheme.style_sw_button(btn_quit, "normal", 18, 10)
 	btn_quit.pressed.connect(func(): _finish("quit"))
 	row.add_child(btn_quit)
+	if MobileUI.active:
+		MobileUI.readable(card, MobileUI.size_for(24, 20), MobileUI.size_for(62, 52))
 
 	_refresh_text()
 

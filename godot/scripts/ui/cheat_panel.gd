@@ -154,11 +154,13 @@ func _build_shell() -> void:
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 42)
-	margin.add_theme_constant_override("margin_right", 42)
-	margin.add_theme_constant_override("margin_top", 28)
-	margin.add_theme_constant_override("margin_bottom", 28)
+	margin.add_theme_constant_override("margin_left", 24 if MobileUI.active else 42)
+	margin.add_theme_constant_override("margin_right", 24 if MobileUI.active else 42)
+	margin.add_theme_constant_override("margin_top", 16 if MobileUI.active else 28)
+	margin.add_theme_constant_override("margin_bottom", 16 if MobileUI.active else 28)
 	add_child(margin)
+	if MobileUI.active:
+		MobileUI.protect_edges(margin)
 
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -216,7 +218,9 @@ func _build_shell() -> void:
 	badge_pill.add_child(_ctx_badge)
 
 	var sub := Label.new()
-	sub.text = "隐藏内置调试工坊 · 随时按 F9 呼出或收起 · 改写立即生效"
+	sub.text = "点悬浮窗或返回键呼出与收起 · 改写立即生效" if MobileUI.active else "隐藏内置调试工坊 · 随时按 F9 呼出或收起 · 改写立即生效"
+	sub.clip_text = MobileUI.active
+	sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if MobileUI.active else TextServer.OVERRUN_NO_TRIMMING
 	sub.add_theme_font_size_override("font_size", 12)
 	sub.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
 	title_box.add_child(sub)
@@ -227,13 +231,13 @@ func _build_shell() -> void:
 		_set_toast("已关闭全部金手指开关与开局预置"), "normal", 96, 36)
 	head.add_child(reset_btn)
 
-	var lock_btn := _make_btn("锁定并隐藏", func():
+	var lock_btn := _make_btn("隐藏" if MobileUI.active else "锁定并隐藏", func():
 		CheatSystemScript.lock_and_hide()
 		close_panel()
-		locked_and_hidden.emit(), "normal", 112, 36)
+		locked_and_hidden.emit(), "normal", 96 if MobileUI.active else 112, 36)
 	head.add_child(lock_btn)
 
-	var close_btn := _make_btn("关闭 (Esc/F9)", close_panel, "cinnabar", 136, 36)
+	var close_btn := _make_btn("关闭" if MobileUI.active else "关闭 (Esc/F9)", close_panel, "cinnabar", 96 if MobileUI.active else 136, 36)
 	head.add_child(close_btn)
 
 	root_col.add_child(_divider())
@@ -304,6 +308,11 @@ func _build_shell() -> void:
 	_toast_label.add_theme_font_size_override("font_size", 13)
 	_toast_label.add_theme_color_override("font_color", UITheme.SW_INK)
 	foot_pill.add_child(_toast_label)
+	if MobileUI.active:
+		nav_card.custom_minimum_size = Vector2(236, 0)
+		MobileUI.touch_scroll(nav_scroll)
+		MobileUI.touch_scroll(scroll)
+		MobileUI.readable(card, MobileUI.size_for(22, 18), MobileUI.size_for(54, 46))
 
 func _refresh_header() -> void:
 	if _ctx_badge == null:
@@ -311,12 +320,15 @@ func _refresh_header() -> void:
 	var b := _battle()
 	var ctx := _ctx()
 	if b != null:
-		_ctx_badge.text = "当前状态：战斗进行中（全战斗操控已就绪）"
+		_ctx_badge.text = "战斗中" if MobileUI.active else "当前状态：战斗进行中（全战斗操控已就绪）"
 	elif ctx != null:
 		var hero_nm: String = ctx.person_name(0)
-		_ctx_badge.text = "当前状态：江湖中 · %s · 银两 %d" % [hero_nm if not hero_nm.is_empty() else "主角", ctx.gold]
+		if MobileUI.active:
+			_ctx_badge.text = "江湖 · %s · 银两 %d" % [hero_nm if not hero_nm.is_empty() else "主角", ctx.gold]
+		else:
+			_ctx_badge.text = "当前状态：江湖中 · %s · 银两 %d" % [hero_nm if not hero_nm.is_empty() else "主角", ctx.gold]
 	else:
-		_ctx_badge.text = "当前状态：未进存档（全局开关 / 开局预置 / 全解锁可直接配置）"
+		_ctx_badge.text = "未进存档（可预置）" if MobileUI.active else "当前状态：未进存档（全局开关 / 开局预置 / 全解锁可直接配置）"
 
 func _switch_tab(tab_id: String) -> void:
 	_active_tab = tab_id
@@ -347,6 +359,8 @@ func _rebuild_tab() -> void:
 		"items":  _build_tab_items()
 		"party":  _build_tab_party()
 		"world":  _build_tab_world()
+	if MobileUI.active and _body_host != null:
+		MobileUI.readable(_body_host, MobileUI.size_for(22, 18), MobileUI.size_for(54, 46))
 
 # ==============================================================================
 # Tab 1: 逆天改命（全局开关 + 实时战斗操控 + 新档开局预置）
@@ -399,7 +413,7 @@ func _build_tab_cheats() -> void:
 	# 2. 全局实时金手指开关
 	var g_card := _section_card("全局战斗与系统开关（跨场景实时生效，开局前即可预设）")
 	var g_grid := GridContainer.new()
-	g_grid.columns = 2
+	g_grid.columns = 1 if MobileUI.active else 2
 	g_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	g_grid.add_theme_constant_override("h_separation", 12)
 	g_grid.add_theme_constant_override("v_separation", 8)
@@ -421,6 +435,8 @@ func _build_tab_cheats() -> void:
 		var fk: String = String(td[0])
 		var cb := CheckButton.new()
 		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if MobileUI.active:
+			cb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		cb.button_pressed = CheatSystemScript.is_flag(fk)
 		cb.text = "%s  —  %s" % [String(td[1]), String(td[2])]
 		cb.add_theme_font_size_override("font_size", 13)
@@ -430,8 +446,9 @@ func _build_tab_cheats() -> void:
 		g_grid.add_child(cb)
 
 	# 战后经验倍率行
-	var exp_row := HBoxContainer.new()
-	exp_row.add_theme_constant_override("separation", 8)
+	var exp_row := HFlowContainer.new()
+	exp_row.add_theme_constant_override("h_separation", 8)
+	exp_row.add_theme_constant_override("v_separation", 8)
 	g_card.add_child(exp_row)
 	var exp_l := Label.new()
 	exp_l.text = "战后经验与修炼点数倍率："

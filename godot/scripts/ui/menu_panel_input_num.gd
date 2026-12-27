@@ -44,29 +44,31 @@ func open_input(title: String, min_num: int, max_num: int,
 	_max_num = maxi(min_num, max_num)
 	_allow_cancel = allow_cancel
 	_num = clampi(default_value if default_value >= 0 else _min_num, _min_num, _max_num)
-	_begin(460.0)
+	var mob := MobileUI.active
+	_begin(float(MobileUI.size_for(680, 580)) if mob else 460.0)
 	_box.add_child(_title_label("%s  %d - %d" % [title if not title.is_empty() else "请输入数值", _min_num, _max_num]))
 	var display := PanelContainer.new()
-	display.custom_minimum_size = Vector2(420, 64)
+	display.custom_minimum_size = Vector2(620 if mob else 420, 76 if mob else 64)
 	var sb: StyleBoxFlat = UITheme.sw_card_style(
 		Color(UITheme.SW_IVORY, 0.96), UITheme.SW_BRASS, 2, 16, 10, 14, 2)
 	display.add_theme_stylebox_override("panel", sb)
-	_value_label = _make_label("", 34, UITheme.SW_CINNABAR, HORIZONTAL_ALIGNMENT_CENTER)
+	_value_label = _make_label("", 42 if mob else 34, UITheme.SW_CINNABAR, HORIZONTAL_ALIGNMENT_CENTER)
 	display.add_child(_value_label)
 	_box.add_child(display)
 	var keys := GridContainer.new()
 	keys.columns = 4
-	keys.add_theme_constant_override("h_separation", 6)
-	keys.add_theme_constant_override("v_separation", 6)
+	keys.add_theme_constant_override("h_separation", 10 if mob else 6)
+	keys.add_theme_constant_override("v_separation", 10 if mob else 6)
 	keys.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	keys.add_child(_make_button("确认", func() -> void: confirm(), Vector2(94, 44), "cinnabar"))
-	keys.add_child(_make_button("最大", func() -> void: set_num(_max_num), Vector2(94, 44), "celadon"))
-	keys.add_child(_make_button("最小", func() -> void: set_num(_min_num), Vector2(94, 44), "celadon"))
-	keys.add_child(_make_button("删除", func() -> void: backspace(), Vector2(94, 44), "celadon"))
+	var ksz := Vector2(142, 62) if mob else Vector2(94, 44)
+	keys.add_child(_make_button("确认", func() -> void: confirm(), ksz, "cinnabar"))
+	keys.add_child(_make_button("最大", func() -> void: set_num(_max_num), ksz, "celadon"))
+	keys.add_child(_make_button("最小", func() -> void: set_num(_min_num), ksz, "celadon"))
+	keys.add_child(_make_button("删除", func() -> void: backspace(), ksz, "celadon"))
 	for row in KEY_BUTTON_ROWS:
 		for d in row:
 			var digit := int(d)
-			keys.add_child(_make_button(str(digit), add_digit.bind(digit), Vector2(94, 44), "normal"))
+			keys.add_child(_make_button(str(digit), add_digit.bind(digit), ksz, "normal"))
 	_box.add_child(keys)
 	_hint = _hint_label("空格确认 · 回车辅助 · 方向键选择 · Esc 返回" if _allow_cancel else "空格确认 · 回车辅助 · 方向键选择")
 	_box.add_child(_hint)

@@ -399,8 +399,8 @@ func _build() -> void:
 	if MobileUI.active:
 		MobileUI.protect_edges(self)
 		_subheading_label.hide()
-		MobileUI.readable(top_bar, MobileUI.size_for(22, 19), 54)
-		MobileUI.readable(right_col, MobileUI.size_for(20, 18), 64)
+		MobileUI.readable(top_bar, MobileUI.size_for(23, 19), 54)
+		MobileUI.readable(right_col, MobileUI.size_for(23, 19), 64)
 		_action_btn.add_theme_font_size_override("font_size", MobileUI.size_for(25, 22))
 		top_bar_card.offset_bottom = 90
 		preview_card.offset_top = 104
@@ -567,7 +567,7 @@ func _add_jade_disc(idx: int, slot: int) -> void:
 	var r_lbl := Label.new()
 	r_lbl.text = r_txt
 	r_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	r_lbl.add_theme_font_size_override("font_size", 24 if is_focus else 18)
+	r_lbl.add_theme_font_size_override("font_size", (26 if is_focus else 22) if MobileUI.active else (24 if is_focus else 18))
 	r_lbl.add_theme_color_override("font_color", UITheme.SW_CINNABAR if is_focus else (UITheme.SW_INK if exists else UITheme.SW_INK_MUTED))
 	r_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inner.add_child(r_lbl)
@@ -581,7 +581,7 @@ func _add_jade_disc(idx: int, slot: int) -> void:
 	nm_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inner.add_child(nm_lbl)
 	if MobileUI.active:
-		nm_lbl.add_theme_font_size_override("font_size", MobileUI.size_for(19, 17))
+		nm_lbl.add_theme_font_size_override("font_size", MobileUI.size_for(21, 18))
 
 	var cap := Label.new()
 	cap.text = "Lv.%d" % int(meta.get("level", 1)) if exists else "空"
@@ -590,7 +590,7 @@ func _add_jade_disc(idx: int, slot: int) -> void:
 	cap.add_theme_color_override("font_color", UITheme.SW_BRASS_LIGHT if is_focus else Color(UITheme.SW_IVORY, 0.86))
 	col.add_child(cap)
 	if MobileUI.active:
-		cap.add_theme_font_size_override("font_size", MobileUI.size_for(18, 16))
+		cap.add_theme_font_size_override("font_size", MobileUI.size_for(20, 17))
 
 func _on_execute_focused() -> void:
 	var slot := int(SaveSystem.PLAYER_SLOT_IDS[_focus_idx])

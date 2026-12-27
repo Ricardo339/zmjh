@@ -44,6 +44,9 @@ var _hand_cursor := false
 var _mouse_pos := Vector2(-1, -1)
 var _stick: Control
 var _touch_actions: HBoxContainer
+var _touch_mode_btn: Button
+var _touch_tap_armed := false
+var _touch_tap_start := Vector2.ZERO
 var _stick_sector := -1
 var _alternate_step := false
 var _pad_was_active := false
@@ -190,6 +193,8 @@ func _apply_precision() -> void:
 func _on_settings_changed() -> void:
 	_apply_zoom()
 	_apply_precision()
+	_sync_touch_mode()
+	_refresh_key_hints()
 	if _minimap != null and _minimap.has_method("apply_settings_size"):
 		_minimap.call("apply_settings_size")
 	_sync_followers_roster(false)
@@ -968,9 +973,7 @@ func _hud_int(attrs: Dictionary, key: String, default: int) -> int:
 	return int(v)
 
 func _process(delta: float) -> void:
-	if _stick != null and _stick.visible == Game.controls.pad_active:
-		_stick.visible = not Game.controls.pad_active
-		_touch_actions.visible = _stick.visible
+	_sync_touch_mode()
 	if _pad_was_active != Game.controls.pad_active:
 		_pad_was_active = Game.controls.pad_active
 		_refresh_key_hints()
@@ -1125,6 +1128,56 @@ func pad_button(btn: int) -> void:
 		JOY_BUTTON_LEFT_SHOULDER: _toggle_minimap()
 		JOY_BUTTON_RIGHT_SHOULDER: _toggle_transport()
 		JOY_BUTTON_BACK: _open_save()
+
+func _touch_mode() -> int:
+	if Game != null and Game.settings != null:
+		return clampi(int(Game.settings.touch_move_mode), 0, 2)
+	return 0
+
+func _sync_touch_mode() -> void:
+	if _stick == null or _touch_actions == null:
+		return
+	var pad_on := Game != null and Game.controls != null and Game.controls.pad_active
+	var mode := _touch_mode()
+	var want_actions := not pad_on
+	var want_stick := want_actions and mode != 1
+	if _stick.visible != want_stick:
+		_stick.visible = want_stick
+		if not want_stick and _stick.has_method("reset"):
+			_stick.call("reset")
+	if _touch_actions.visible != want_actions:
+		_touch_actions.visible = want_actions
+	if _touch_mode_btn != null:
+		var labels := ["摇杆", "点触", "双模"]
+		_touch_mode_btn.text = labels[mode]
+
+func _cycle_touch_mode() -> void:
+	if Game == null or Game.settings == null:
+		return
+	var next_mode := (clampi(int(Game.settings.touch_move_mode), 0, 2) + 1) % 3
+	Game.settings.touch_move_mode = next_mode
+	Game.settings.save()
+	_touch_tap_armed = false
+	_cancel_route()
+	_sync_touch_mode()
+	_refresh_key_hints()
+	var tips := [
+		"触控模式：虚拟摇杆（已关闭点地寻路，防误触）",
+		"触控模式：点击寻路（已隐藏摇杆）",
+		"触控模式：双模共存（摇杆区与滑动防误触）",
+	]
+	_flash_hint(tips[next_mode])
+
+func _is_touch_ui_guarded(view_pos: Vector2) -> bool:
+	if _stick != null and _stick.is_visible_in_tree():
+		if _stick.has_method("blocks_point") and bool(_stick.call("blocks_point", view_pos)):
+			return true
+		if _stick.has_method("recently_released") and bool(_stick.call("recently_released", 250)):
+			return true
+	if _touch_actions != null and _touch_actions.is_visible_in_tree():
+		if _touch_actions.get_global_rect().grow(28.0).has_point(view_pos):
+			return true
+	return false
 
 func _walk_axis() -> Vector2:
 	if _stick != null and _stick.is_visible_in_tree() and not _stick.axis.is_zero_approx():
@@ -1500,8 +1553,9 @@ func _input(event: InputEvent) -> void:
 		_mouse_pos = event.position
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
 		_mouse_down = false
-	if event is InputEventScreenTouch and event.pressed and _stick != null and _stick.is_visible_in_tree() and _stick._finger >= 0:
-		if _tap_action.get_global_rect().has_point(event.position):
+	if event is InputEventScreenTouch and _stick != null and _stick.is_visible_in_tree() and _stick._finger >= 0:
+		_touch_tap_armed = false
+		if event.pressed and _tap_action != null and _tap_action.get_global_rect().has_point(event.position):
 			get_viewport().set_input_as_handled()
 			_check_active_event()
 
@@ -1564,18 +1618,40 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		if _stick != null and _stick.is_visible_in_tree() and (_stick._finger >= 0 or _stick._has_point(event.position - _stick.global_position)):
+		if MobileUI.active and not Game.controls.pad_active:
+			var tmode := _touch_mode()
+			if tmode == 0:
+				_touch_tap_armed = false
+				return
+			if event.pressed:
+				if _is_touch_ui_guarded(event.position):
+					_touch_tap_armed = false
+					return
+				_touch_tap_armed = true
+				_touch_tap_start = event.position
+			else:
+				var fire_tap := _touch_tap_armed
+				_touch_tap_armed = false
+				if fire_tap and not _is_touch_ui_guarded(event.position) and _touch_tap_start.distance_to(event.position) < 28.0:
+					_request_path_at(event.position)
+			return
+		if _stick != null and _stick.is_visible_in_tree() and (_stick._finger >= 0 or _stick.blocks_point(event.position)):
 			return
 		_mouse_down = event.pressed
 		if event.pressed:
 			_drag_point = event.position
 			_request_path_at(event.position)
-	elif event is InputEventMouseMotion and _mouse_down and not MobileUI.active:
-		_mouse_down = (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
-		var drag_threshold: float = 24.0 if (not _pending_click.is_empty() or not _pending_enter_scene.is_empty()) else 10.0
-		if _mouse_down and _drag_point.distance_to(event.position) >= drag_threshold:
-			_drag_point = event.position
-			_request_path_at(event.position, false)
+	elif event is InputEventMouseMotion:
+		if MobileUI.active and not Game.controls.pad_active:
+			if _touch_tap_armed and (_is_touch_ui_guarded(event.position) or _touch_tap_start.distance_to(event.position) >= 28.0):
+				_touch_tap_armed = false
+			return
+		if _mouse_down and not MobileUI.active:
+			_mouse_down = (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
+			var drag_threshold: float = 24.0 if (not _pending_click.is_empty() or not _pending_enter_scene.is_empty()) else 10.0
+			if _mouse_down and _drag_point.distance_to(event.position) >= drag_threshold:
+				_drag_point = event.position
+				_request_path_at(event.position, false)
 
 func _handle_modal_cancel() -> void:
 	if int(Engine.get_process_frames()) == _settings_closed_frame:
@@ -2010,6 +2086,12 @@ func _build_hud() -> void:
 		actions.offset_bottom = -52
 		actions.add_theme_constant_override("separation", 18)
 		hud.add_child(actions)
+		var mode_btn := _hud_btn("摇杆", _cycle_touch_mode)
+		_touch_mode_btn = mode_btn
+		mode_btn.custom_minimum_size = Vector2(114, 78) if MobileUI.phone else Vector2(104, 70)
+		mode_btn.size_flags_vertical = Control.SIZE_SHRINK_END
+		mode_btn.modulate.a = 0.80
+		actions.add_child(mode_btn)
 		var home := _hud_btn("回阁", _return_home)
 		home.custom_minimum_size = Vector2(118, 78) if MobileUI.phone else Vector2(108, 70)
 		home.size_flags_vertical = Control.SIZE_SHRINK_END
@@ -2020,7 +2102,9 @@ func _build_hud() -> void:
 		interact.custom_minimum_size = Vector2(154, 114) if MobileUI.phone else Vector2(138, 94)
 		interact.modulate.a = 0.88
 		actions.add_child(interact)
-		MobileUI.readable(actions, MobileUI.size_for(32, 26))
+		MobileUI.readable(actions, MobileUI.size_for(30, 24))
+		_sync_touch_mode()
+		_refresh_key_hints()
 
 func _refresh_key_hints() -> void:
 	if _hint_keys == null:
@@ -2043,7 +2127,12 @@ func _refresh_key_hints() -> void:
 		var tip_lbl := _hint_keys.get_child(0) as Label
 		if tip_lbl != null:
 			tip_lbl.add_theme_font_size_override("font_size", MobileUI.size_for(24, 19))
-			tip_lbl.text = "摇杆移动 · 点地面寻路"
+			var mode_hints := [
+				"摇杆移动 · 右下互动",
+				"点地寻路 · 点人互动",
+				"摇杆移动 · 轻点寻路",
+			]
+			tip_lbl.text = mode_hints[_touch_mode()]
 		return
 	_rebuild_key_hint_row(_hint_keys, SettingsPanelScript.exploration_keys())
 	_rebuild_key_hint_row(_hint_optional_keys, SettingsPanelScript.optional_keys())

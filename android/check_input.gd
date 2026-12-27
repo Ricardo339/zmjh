@@ -252,7 +252,11 @@ func _initialize() -> void:
 	controls._reset()
 	await _wait()
 	if ui.active:
+		game.settings.touch_move_mode = 0
+		map._sync_touch_mode()
+		await _wait(2)
 		var stick = map._stick
+		_check(stick.visible, "joystick mode shows virtual stick")
 		var c: Vector2 = stick.global_position + stick.size * 0.5
 		_finger(2, c + Vector2(75, 0), true)
 		_finger(3, c - Vector2(80, 0), true)
@@ -261,7 +265,39 @@ func _initialize() -> void:
 		await _wait(3)
 		_finger(2, c, false)
 		_check(stick.axis == Vector2.ZERO, "touch release clears stick")
-		await _wait(25)
+		await _wait(20)
+		# 模式 0（虚拟摇杆）：点选地图绝不触发自动寻路
+		var map_pt: Vector2 = mv.get_global_transform_with_canvas() * mv.ground_center(start + Vector2i(2, -1))
+		game.controls._click(map_pt)
+		_check(map._path.is_empty(), "joystick-only mode blocks accidental map tap pathing")
+		# 切到模式 1（点击寻路）：隐藏摇杆，轻点地图正常寻路，滑动不误触发
+		game.settings.touch_move_mode = 1
+		map._sync_touch_mode()
+		await _wait(2)
+		_check(not stick.visible, "tap-to-walk mode hides virtual stick")
+		# 滑动超过阈值不触发寻路
+		var dp := InputEventMouseButton.new()
+		dp.button_index = MOUSE_BUTTON_LEFT; dp.pressed = true; dp.position = map_pt
+		map._unhandled_input(dp)
+		var dm := InputEventMouseMotion.new()
+		dm.position = map_pt + Vector2(45, 0); dm.button_mask = MOUSE_BUTTON_MASK_LEFT
+		map._unhandled_input(dm)
+		var du := InputEventMouseButton.new()
+		du.button_index = MOUSE_BUTTON_LEFT; du.pressed = false; du.position = map_pt + Vector2(45, 0)
+		map._unhandled_input(du)
+		_check(map._path.is_empty(), "mobile drag swipe does not trigger auto-path")
+		# 模式 2（双模共存）：摇杆保护区内点选绝不触发地图寻路
+		game.settings.touch_move_mode = 2
+		map._sync_touch_mode()
+		await _wait(2)
+		_check(stick.visible, "hybrid mode shows virtual stick")
+		var near_stick: Vector2 = stick.global_position + Vector2(stick.size.x + 28, stick.size.y * 0.5)
+		game.controls._click(near_stick)
+		_check(map._path.is_empty(), "hybrid mode blocks clicks inside stick guard zone")
+		# 恢复默认模式 0
+		game.settings.touch_move_mode = 0
+		map._sync_touch_mode()
+		await _wait(5)
 	mv.place_player(start, mv.cell_anchor(start.x, start.y))
 	map.camera.position = mv.player_world
 	map.camera.zoom = Vector2(1.1, 1.1)

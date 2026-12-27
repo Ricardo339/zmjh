@@ -184,7 +184,7 @@ func _build_ui() -> void:
 		var tex_sel: Texture2D = AssetLoader.load_first(PackedStringArray([RogueSystemScript.card_art_rel(cid, true), RogueSystemScript.card_art_rel(cid, false)]))
 
 		var card := PanelContainer.new()
-		card.custom_minimum_size = Vector2(316, 488)
+		card.custom_minimum_size = Vector2(MobileUI.size_for(410, 356), 492) if MobileUI.active else Vector2(316, 488)
 		card.mouse_filter = Control.MOUSE_FILTER_STOP
 		card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		card_row.add_child(card)
@@ -227,7 +227,7 @@ func _build_ui() -> void:
 		cbox.add_child(art_wrap)
 
 		var art_frame := PanelContainer.new()
-		art_frame.custom_minimum_size = Vector2(192, 272)
+		art_frame.custom_minimum_size = Vector2(150, 214) if MobileUI.active else Vector2(192, 272)
 		art_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		art_frame.add_theme_stylebox_override("panel", UITheme.sw_card_style(Color(0.06, 0.09, 0.10, 0.96), UITheme.SW_BRASS, 2, 3, 3, 6, 3))
 		art_wrap.add_child(art_frame)
@@ -298,7 +298,7 @@ func _build_ui() -> void:
 	root_col.add_child(hint)
 	if MobileUI.active:
 		hint.text = "轻触卡牌选定一策"
-		MobileUI.readable(root_col, MobileUI.size_for(19, 17), 56)
+		MobileUI.readable(root_col, MobileUI.size_for(23, 19), 58)
 
 func _apply_focus(idx: int) -> void:
 	if _choices.is_empty():

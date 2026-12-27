@@ -44,7 +44,7 @@ func _build() -> void:
 	_banner.offset_top = 64.0
 	_banner.offset_bottom = 140.0
 	_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_banner.custom_minimum_size = Vector2(360.0, 76.0)
+	_banner.custom_minimum_size = Vector2(440.0, 92.0) if MobileUI.active else Vector2(360.0, 76.0)
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_banner.add_theme_stylebox_override("panel", _banner_style(UITheme.SW_BRASS))
 	add_child(_banner)
@@ -55,7 +55,7 @@ func _build() -> void:
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_banner.add_child(row)
 
-	_seal_panel = _make_seal_badge("物", Vector2(38.0, 38.0), 18, 8, 6, 4)
+	_seal_panel = _make_seal_badge("物", Vector2(46.0, 46.0) if MobileUI.active else Vector2(38.0, 38.0), MobileUI.size_for(23, 20) if MobileUI.active else 18, 8, 6, 4)
 	_seal_label = _seal_panel.get_child(0) as Label
 	row.add_child(_seal_panel)
 
@@ -72,7 +72,7 @@ func _build() -> void:
 	_title_label.text = ""
 	_title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_title_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_title_label.add_theme_font_size_override("font_size", 20)
+	_title_label.add_theme_font_size_override("font_size", MobileUI.size_for(26, 22) if MobileUI.active else 20)
 	_title_label.add_theme_color_override("font_color", UITheme.SW_INK)
 	_title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(_title_label)
@@ -86,7 +86,7 @@ func _build() -> void:
 	_summary_panel.offset_right = 240.0
 	_summary_panel.offset_top = 58.0
 	_summary_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_summary_panel.custom_minimum_size = Vector2(480.0, 0.0)
+	_summary_panel.custom_minimum_size = Vector2(float(MobileUI.size_for(680, 580)) if MobileUI.active else 480.0, 0.0)
 	_summary_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_summary_panel.visible = false
 	_summary_panel.add_theme_stylebox_override("panel", _banner_style(UITheme.SW_BRASS))
@@ -108,7 +108,7 @@ func _build() -> void:
 	var header_title: Label = Label.new()
 	header_title.text = "跳过期间变动"
 	header_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	header_title.add_theme_font_size_override("font_size", 20)
+	header_title.add_theme_font_size_override("font_size", MobileUI.size_for(26, 22) if MobileUI.active else 20)
 	header_title.add_theme_color_override("font_color", UITheme.SW_INK)
 	header_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(header_title)
@@ -119,9 +119,9 @@ func _build() -> void:
 	header.add_child(spacer)
 
 	_summary_hint = Label.new()
-	_summary_hint.text = "空格 / 点击关闭"
+	_summary_hint.text = "轻触关闭" if MobileUI.active else "空格 / 点击关闭"
 	_summary_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_summary_hint.add_theme_font_size_override("font_size", 13)
+	_summary_hint.add_theme_font_size_override("font_size", MobileUI.size_for(20, 17) if MobileUI.active else 13)
 	_summary_hint.add_theme_color_override("font_color", Color(UITheme.SW_INK.r, UITheme.SW_INK.g, UITheme.SW_INK.b, 0.65))
 	_summary_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(_summary_hint)
@@ -136,6 +136,8 @@ func _build() -> void:
 	_summary_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_summary_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_summary_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if MobileUI.active:
+		MobileUI.touch_scroll(_summary_scroll)
 	summary_vbox.add_child(_summary_scroll)
 	_summary_list = VBoxContainer.new()
 	_summary_list.add_theme_constant_override("separation", 6)
@@ -151,7 +153,10 @@ func _resize_summary() -> void:
 	var content_height: float = _summary_list.get_combined_minimum_size().y
 	var max_height: float = maxf(28.0, minf(420.0, size.y - 165.0))
 	_summary_scroll.custom_minimum_size.y = minf(content_height, max_height)
-	_summary_hint.text = "滚动查看 · 空格关闭" if content_height > max_height else "空格 / 点击关闭"
+	if MobileUI.active:
+		_summary_hint.text = "滑动查看 · 轻触关闭" if content_height > max_height else "轻触关闭"
+	else:
+		_summary_hint.text = "滚动查看 · 空格关闭" if content_height > max_height else "空格 / 点击关闭"
 	_summary_panel.reset_size()
 	_summary_panel.pivot_offset = _summary_panel.size * 0.5
 
@@ -207,7 +212,7 @@ func _populate_summary(entries: Array) -> void:
 		row_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_summary_list.add_child(row_box)
 
-		var badge: PanelContainer = _make_seal_badge(seal_text, Vector2(26.0, 26.0), 14, 6, 4, 2)
+		var badge: PanelContainer = _make_seal_badge(seal_text, Vector2(34.0, 34.0) if MobileUI.active else Vector2(26.0, 26.0), MobileUI.size_for(19, 16) if MobileUI.active else 14, 6, 4, 2)
 		row_box.add_child(badge)
 
 		if not icon_rel.is_empty():
@@ -227,7 +232,7 @@ func _populate_summary(entries: Array) -> void:
 		item_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		item_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		item_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		item_lbl.add_theme_font_size_override("font_size", 18)
+		item_lbl.add_theme_font_size_override("font_size", MobileUI.size_for(23, 19) if MobileUI.active else 18)
 		item_lbl.add_theme_color_override("font_color", UITheme.SW_INK)
 		item_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row_box.add_child(item_lbl)

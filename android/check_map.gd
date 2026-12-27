@@ -12,6 +12,8 @@ func _open_room():
 	ui.active = "--mobile" in OS.get_cmdline_user_args()
 	ui.phone = ui.active
 	game.settings.zoom = 2
+	if ui.active:
+		game.settings.touch_move_mode = 1
 	game.apply_new_game({
 		"name": "点选测试", "sex": "男性", "hero_kind": "标准", "mode": "普通",
 		"difficulty": "少侠", "awaken_hp": "加201", "mp_type": "调和", "iq": 60,

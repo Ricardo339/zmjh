@@ -32,6 +32,7 @@ var _precision_option: OptionButton
 var _shoutlang_option: OptionButton
 var _shouting_option: OptionButton
 var _walk_option: OptionButton
+var _touch_mode_option: OptionButton
 var _minimap_check: CheckButton
 var _minimap_slider: HSlider
 var _follow_main_slider: HSlider
@@ -231,6 +232,14 @@ func _build() -> void:
 		Game.settings.save()
 		_emit_changed())
 
+	if MobileUI.active:
+		_touch_mode_option = _option_row(col_r, "触控方式", ["虚拟摇杆（防误触）", "点击寻路（隐藏摇杆）", "双模共存（分区防误触）"],
+			clampi(Game.settings.touch_move_mode, 0, 2))
+		_touch_mode_option.item_selected.connect(func(idx: int):
+			Game.settings.touch_move_mode = clampi(idx, 0, 2)
+			Game.settings.save()
+			_emit_changed())
+
 	_minimap_check = CheckButton.new()
 	_minimap_check.text = "显示小地图"
 	_minimap_check.add_theme_font_size_override("font_size", 15)
@@ -248,7 +257,7 @@ func _build() -> void:
 	_battle_delay_slider = _slider_row(col_r, "战斗节拍延迟(ms)", "10 ~ 200", 10, 200, 1, Game.settings.battle_delay_ms)
 	if MobileUI.active:
 		MobileUI.protect_edges(margin)
-		MobileUI.readable(margin, MobileUI.size_for(22, 19), MobileUI.size_for(58, 48))
+		MobileUI.readable(margin, MobileUI.size_for(24, 20), MobileUI.size_for(60, 48))
 
 func _build_shortcut_editor(parent: VBoxContainer) -> void:
 	var header := _section("探索快捷键")
@@ -448,6 +457,8 @@ func _load_to_ui() -> void:
 	_shoutlang_option.select(clampi(Game.settings.shoutlang - 1, 0, 4))
 	_shouting_option.select(clampi(Game.settings.shouting, 0, 3))
 	_walk_option.select(clampi(Game.settings.walk_kind, 0, 1))
+	if _touch_mode_option != null:
+		_touch_mode_option.select(clampi(Game.settings.touch_move_mode, 0, 2))
 	_minimap_check.button_pressed = Game.settings.show_minimap
 	_minimap_slider.value = Game.settings.minimap_size
 	_follow_main_slider.value = Game.settings.follow_main

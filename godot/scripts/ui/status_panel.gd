@@ -1922,7 +1922,7 @@ func _make_radial_equip_node(skey: String, title_txt: String, tid: int, util_tag
 	row.add_child(col)
 	var t_lbl := Label.new()
 	t_lbl.text = title_txt
-	t_lbl.add_theme_font_size_override("font_size", MobileUI.size_for(20, 16) if MobileUI.active else 13)
+	t_lbl.add_theme_font_size_override("font_size", MobileUI.size_for(22, 18) if MobileUI.active else 13)
 	t_lbl.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
 	t_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(t_lbl)
@@ -1936,7 +1936,7 @@ func _make_radial_equip_node(skey: String, title_txt: String, tid: int, util_tag
 		nm_lbl.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
 	nm_lbl.clip_text = true
 	nm_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	nm_lbl.add_theme_font_size_override("font_size", MobileUI.size_for(21, 17) if MobileUI.active else 14)
+	nm_lbl.add_theme_font_size_override("font_size", MobileUI.size_for(23, 19) if MobileUI.active else 14)
 	nm_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(nm_lbl)
 
@@ -1955,7 +1955,7 @@ func _make_radial_equip_node(skey: String, title_txt: String, tid: int, util_tag
 		tag_row.add_child(tag_pill)
 		var u_lbl := Label.new()
 		u_lbl.text = util_tag
-		u_lbl.add_theme_font_size_override("font_size", MobileUI.size_for(17, 14) if MobileUI.active else 12)
+		u_lbl.add_theme_font_size_override("font_size", MobileUI.size_for(20, 16) if MobileUI.active else 12)
 		u_lbl.add_theme_color_override("font_color", UITheme.SW_CINNABAR if is_sel else (Color(0.08, 0.42, 0.32) if has_val else UITheme.SW_INK_MUTED))
 		u_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tag_pill.add_child(u_lbl)
@@ -3769,7 +3769,7 @@ func _kungfu_card(parent: Container, entry: Dictionary, _idx_i: int, innate_tag:
 	var is_sel: bool = sid == _selected_skill_id
 
 	var btn := Button.new()
-	btn.custom_minimum_size = Vector2(0, 74)
+	btn.custom_minimum_size = Vector2(0, MobileUI.size_for(96, 84) if MobileUI.active else 74)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.add_theme_stylebox_override("normal", UITheme.sw_disc_style(is_sel, false, true))
 	btn.add_theme_stylebox_override("hover", UITheme.sw_disc_style(is_sel, true, true))
@@ -3811,7 +3811,7 @@ func _kungfu_card(parent: Container, entry: Dictionary, _idx_i: int, innate_tag:
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nm.clip_text = true
 	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	nm.add_theme_font_size_override("font_size", 16)
+	nm.add_theme_font_size_override("font_size", MobileUI.size_for(23, 20) if MobileUI.active else 16)
 	nm.add_theme_color_override("font_color", UITheme.SW_INK)
 	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(nm)
@@ -3820,14 +3820,16 @@ func _kungfu_card(parent: Container, entry: Dictionary, _idx_i: int, innate_tag:
 		top.add_child(ipill)
 	var lv_l := Label.new()
 	lv_l.text = "极" if lvl >= 11 else "第%d重" % lvl
-	lv_l.add_theme_font_size_override("font_size", 14)
+	lv_l.add_theme_font_size_override("font_size", MobileUI.size_for(20, 18) if MobileUI.active else 14)
 	lv_l.add_theme_color_override("font_color", UITheme.SW_CINNABAR if lvl >= 11 else UITheme.SW_BRASS)
 	lv_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(lv_l)
 
 	var meta := Label.new()
 	meta.text = "%s · 威力 %d · 极境耗内 %d" % [_skill_kind_label(base), _skill_power(base, lvl), _skill_mp_cost(base)]
-	meta.add_theme_font_size_override("font_size", 13)
+	meta.clip_text = MobileUI.active
+	meta.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if MobileUI.active else TextServer.OVERRUN_NO_TRIMMING
+	meta.add_theme_font_size_override("font_size", MobileUI.size_for(19, 17) if MobileUI.active else 13)
 	meta.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
 	meta.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(meta)
@@ -4001,7 +4003,7 @@ func _bag_slot(parent: GridContainer, item: Dictionary) -> void:
 
 	var cnt := Label.new()
 	cnt.text = cnt_text
-	cnt.add_theme_font_size_override("font_size", MobileUI.size_for(18, 15) if MobileUI.active else 11)
+	cnt.add_theme_font_size_override("font_size", MobileUI.size_for(21, 17) if MobileUI.active else 11)
 	cnt.add_theme_color_override("font_color", UITheme.SW_IVORY_PURE)
 	cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badge.add_child(cnt)

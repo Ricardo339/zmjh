@@ -540,9 +540,9 @@ func ui_player_dead() -> void:
 		read.text = "催动春秋蝉 · 光阴逆转" if has_anc_d else "春秋蝉无锚 · 身死道消"
 		read.disabled = not has_anc_d
 		SaveSystem.delete_slot(FangyuanSystemScript.IRONMAN_EXIT_SLOT)
-		read.custom_minimum_size.y = 50.0
+		read.custom_minimum_size.y = float(MobileUI.size_for(64, 54)) if MobileUI.active else 50.0
 		UITheme.style_sw_button(read, "cinnabar" if has_anc_d else "normal", 20, 8)
-		read.add_theme_font_size_override("font_size", 19)
+		read.add_theme_font_size_override("font_size", MobileUI.size_for(25, 21) if MobileUI.active else 19)
 		actions.add_child(read)
 		if has_anc_d:
 			read.pressed.connect(func() -> void:
@@ -553,14 +553,14 @@ func ui_player_dead() -> void:
 						Game.apply_save_payload(pl, true))
 		var tip := Label.new()
 		tip.text = "剩余刻录 %d/3 · 逆转将叠加黑棺厄运与3战天意狙击" % rem_d if has_anc_d else "未刻录光阴锚点，天外之魔陨落于此界。"
-		tip.add_theme_font_size_override("font_size", 13)
+		tip.add_theme_font_size_override("font_size", MobileUI.size_for(21, 18) if MobileUI.active else 13)
 		tip.add_theme_color_override("font_color", UITheme.SW_IVORY_PURE)
 		actions.add_child(tip)
 	else:
 		read.text = "继续梦境" if dream_mode else "选择读档"
-		read.custom_minimum_size.y = 50.0
+		read.custom_minimum_size.y = float(MobileUI.size_for(64, 54)) if MobileUI.active else 50.0
 		UITheme.style_sw_button(read, "ink", 20, 8)
-		read.add_theme_font_size_override("font_size", 20)
+		read.add_theme_font_size_override("font_size", MobileUI.size_for(25, 21) if MobileUI.active else 20)
 		read.add_theme_color_override("font_focus_color", UITheme.SW_IVORY_PURE)
 		actions.add_child(read)
 		if dream_mode:
@@ -573,9 +573,9 @@ func ui_player_dead() -> void:
 			read.pressed.connect(_open_death_load)
 	var home := Button.new()
 	home.text = "回家睡觉去"
-	home.custom_minimum_size.y = 50.0
+	home.custom_minimum_size.y = float(MobileUI.size_for(64, 54)) if MobileUI.active else 50.0
 	UITheme.style_sw_button(home, "normal", 20, 8)
-	home.add_theme_font_size_override("font_size", 20)
+	home.add_theme_font_size_override("font_size", MobileUI.size_for(25, 21) if MobileUI.active else 20)
 	actions.add_child(home)
 	home.pressed.connect(func() -> void:
 		Game.call_deferred("change_scene", "res://scenes/main_menu.tscn"))

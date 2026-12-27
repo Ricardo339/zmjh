@@ -52,6 +52,12 @@ static func readable(root: Control, min_font: int, target_height: int = 0) -> vo
 		if child is OptionButton:
 			child.get_popup().add_theme_font_size_override(&"font_size", min_font)
 			child.get_popup().add_theme_constant_override(&"v_separation", 18)
+		if child is SpinBox:
+			var le := (child as SpinBox).get_line_edit()
+			if le != null and le.get_theme_font_size(&"font_size") < min_font:
+				le.add_theme_font_size_override(&"font_size", min_font)
+			if target_height > 0:
+				child.custom_minimum_size.y = maxf(child.custom_minimum_size.y, target_height)
 		if child is Container or child is SpinBox:
 			readable(child, min_font, target_height)
 

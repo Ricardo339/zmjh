@@ -61,7 +61,7 @@ func open_team(entries: Array, title: String = "选择队员", allow_cancel: boo
 	_title = title
 	_allow_cancel = allow_cancel
 	_cursor = 0
-	_begin(560.0)
+	_begin(float(MobileUI.size_for(860, 720)) if MobileUI.active else 560.0)
 	_box.add_child(_title_label(title if not title.is_empty() else "选择队员"))
 	if _entries.is_empty():
 		_box.add_child(_make_label("没有可选择的队员。", 18, UITheme.SW_INK_MUTED, HORIZONTAL_ALIGNMENT_CENTER))
@@ -71,8 +71,12 @@ func open_team(entries: Array, title: String = "选择队员", allow_cancel: boo
 		_box.add_child(foot0)
 		return
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(520, minf(440.0, float(_entries.size()) * 52.0 + 8.0))
+	var s_w: float = float(MobileUI.size_for(800, 660)) if MobileUI.active else 520.0
+	var row_h: float = float(MobileUI.size_for(76, 64)) if MobileUI.active else 52.0
+	scroll.custom_minimum_size = Vector2(s_w, minf(520.0 if MobileUI.active else 440.0, float(_entries.size()) * row_h + 10.0))
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	if MobileUI.active:
+		MobileUI.touch_scroll(scroll)
 	_box.add_child(scroll)
 	_list = VBoxContainer.new()
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -101,9 +105,10 @@ func _refresh() -> void:
 		var slot := int(e["slot"])
 		var b := Button.new()
 		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(500, 44)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(float(MobileUI.size_for(760, 620)), float(MobileUI.size_for(68, 56))) if MobileUI.active else Vector2(500, 44)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.add_theme_font_size_override("font_size", 18)
+		b.add_theme_font_size_override("font_size", MobileUI.size_for(25, 21) if MobileUI.active else 18)
 		var text := str(e.get("label", e["name"]))
 		if _multi:
 			text = ("【✓】" if _checked.has(slot) else "【　】") + text

@@ -12388,6 +12388,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 			return
 		if mb.button_index == MOUSE_BUTTON_LEFT and cam != null and not _prep_open and _move_anim.is_empty() and _action_lock_t <= 0.0 and _mode != "acting" and not _actor.is_empty() and _actor.team == "ally" and not _is_ai_controlled(_actor):
+			if MobileUI.active and _touch_stick != null and _touch_stick.is_visible_in_tree():
+				if (_touch_stick.has_method("blocks_point") and bool(_touch_stick.call("blocks_point", mb.position))) or (_touch_stick.has_method("recently_released") and bool(_touch_stick.call("recently_released", 220))):
+					return
 			var vp := get_viewport().get_visible_rect().size
 			var world: Vector2 = cam.global_position + (mb.position - vp / 2.0)
 			var cell := world_to_cell(world)
@@ -13873,7 +13876,7 @@ func _build_ui() -> void:
 	add_child(_cast_report)
 	_cast_report_button.pressed.connect(func() -> void:
 		_refresh_cast_report()
-		_cast_report.popup_centered(Vector2i(640, 440)))
+		_cast_report.popup_centered(Vector2i(860, 560) if MobileUI.active else Vector2i(640, 440)))
 
 	# 顶部中左肉鸽天候与生效词条徽标栏（紧邻招式战报按钮右侧，绝不遮挡时序轴、选人面板或爆幕）
 	_rogue_hud_row = HFlowContainer.new()
@@ -14315,17 +14318,18 @@ func _build_ui() -> void:
 	_talent_popup.connect("closed", func() -> void: _talent_unit = {})
 	if MobileUI.active:
 		_menu_auto_btn.hide()
-		head.add_theme_font_size_override("font_size", MobileUI.size_for(20, 18))
+		head.add_theme_font_size_override("font_size", MobileUI.size_for(24, 20))
+		_cast_report_body.add_theme_font_size_override("normal_font_size", MobileUI.size_for(26, 22))
 		_status_card.pivot_offset = Vector2(356, 492)
 		_status_card.scale = Vector2.ONE * (1.25 if MobileUI.phone else 1.14)
 		_talent_inspect_btn.text = "天赋详情"
 		_talent_inspect_btn.offset_right = -140
 		_talent_inspect_btn.offset_top = -52
-		_talent_inspect_btn.add_theme_font_size_override("font_size", 18)
+		_talent_inspect_btn.add_theme_font_size_override("font_size", 20)
 		var fold := Button.new()
 		fold.text = "收起"
 		fold.focus_mode = Control.FOCUS_NONE
-		fold.add_theme_font_size_override("font_size", 21)
+		fold.add_theme_font_size_override("font_size", 22)
 		UITheme.style_sw_button(fold, "ink", 10, 4)
 		fold.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 		fold.offset_right = -34
@@ -14343,15 +14347,26 @@ func _build_ui() -> void:
 		_status_label.offset_bottom = -6
 		_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		_rogue_hud_row.position = Vector2(620, 52)
-		_rogue_hud_row.custom_minimum_size.x = clampf(get_viewport_rect().size.x - 1400, 144, 398)
-		_rogue_hud_row.size.x = _rogue_hud_row.custom_minimum_size.x
 		if _special_banner_panel != null:
 			_special_banner_panel.position.y = 116
-			MobileUI.readable(_special_banner_panel, 17)
+			MobileUI.readable(_special_banner_panel, MobileUI.size_for(22, 18))
 		start_btn.text = "开始战斗"
 		_prep_panel.position.y = 228 if _special_banner_panel != null else 116
-		MobileUI.readable(_prep_panel, MobileUI.size_for(20, 18), 52)
+		_prep_panel.custom_minimum_size = Vector2(MobileUI.size_for(520, 460), 0)
+		_prep_panel.size = Vector2(MobileUI.size_for(520, 460), 560)
+		prep_scroll.custom_minimum_size = Vector2(MobileUI.size_for(480, 420), 340)
+		MobileUI.touch_scroll(prep_scroll)
+		MobileUI.readable(_prep_panel, MobileUI.size_for(23, 19), MobileUI.size_for(56, 48))
+		res_card.custom_minimum_size = Vector2(MobileUI.size_for(860, 740), 0)
+		_result_rewards_label.custom_minimum_size = Vector2(MobileUI.size_for(780, 660), 0)
+		MobileUI.readable(res_card, MobileUI.size_for(23, 19), MobileUI.size_for(54, 46))
+		for ab_node in _result_alloc_panel.find_children("*", "Button", true, false):
+			var ab_btn := ab_node as Button
+			if ab_btn != null and ab_btn != _result_alloc_undo_btn and ab_btn != _result_alloc_commit_btn:
+				ab_btn.custom_minimum_size = Vector2(MobileUI.size_for(86, 74), MobileUI.size_for(52, 44))
+		MobileUI.readable(_replay_bar, MobileUI.size_for(21, 18), MobileUI.size_for(52, 44))
+		_replay_bar.offset_top = -108.0
+		_replay_bar.offset_bottom = -38.0
 		var back := Button.new()
 		back.text = "返回"
 		back.focus_mode = Control.FOCUS_NONE
@@ -14360,13 +14375,17 @@ func _build_ui() -> void:
 		_ui_root.add_child(back)
 		var left := 24.0
 		for button: Button in [_auto_toggle_btn, _speed_toggle_btn, _cast_report_button, back]:
-			button.add_theme_font_size_override("font_size", MobileUI.size_for(21, 18))
-			button.custom_minimum_size = Vector2(174 if button == _auto_toggle_btn else 126, 58)
+			button.add_theme_font_size_override("font_size", MobileUI.size_for(23, 19))
+			var bw := 190.0 if button == _auto_toggle_btn else (112.0 if button == back else 134.0)
+			button.custom_minimum_size = Vector2(bw, 58)
 			button.position = Vector2(left, 48)
 			left += button.custom_minimum_size.x + 10
+		_rogue_hud_row.position = Vector2(left + 8.0, 52)
+		_rogue_hud_row.custom_minimum_size.x = clampf(get_viewport_rect().size.x - left - 760.0, 144, 398)
+		_rogue_hud_row.size.x = _rogue_hud_row.custom_minimum_size.x
 		_refresh_auto_buttons()
 		for submenu: PanelContainer in [_tactics_panel, _yungong_panel, _item_panel, _skill_panel]:
-			submenu.offset_right = 440
+			submenu.offset_right = 460
 			submenu.offset_top = -684
 			submenu.offset_bottom = -212
 		_skill_panel.offset_bottom = -MobileUI.size_for(340, 304)
@@ -14389,7 +14408,7 @@ func _build_ui() -> void:
 		_touch_confirm.pressed.connect(pad_key.bind(KEY_ENTER))
 		_ui_root.add_child(_touch_confirm)
 		_touch_confirm.hide()
-		MobileUI.readable(_tactics_list, MobileUI.size_for(20, 18), 54)
+		MobileUI.readable(_tactics_list, MobileUI.size_for(23, 19), 56)
 		for list: VBoxContainer in [_item_list, _yungong_list, _skill_list]:
 			list.child_entered_tree.connect(_touch_list_row)
 
@@ -14600,7 +14619,7 @@ func _refresh_rogue_battle_hud(font: Font = null) -> void:
 		wl.add_theme_font_override("font", font)
 		wl.add_theme_font_size_override("font_size", 12)
 		if MobileUI.active:
-			wl.add_theme_font_size_override("font_size", 18)
+			wl.add_theme_font_size_override("font_size", MobileUI.size_for(21, 18))
 		wl.add_theme_color_override("font_color", UITheme.SW_IVORY_PURE)
 		wp.add_child(wl)
 		_rogue_hud_row.add_child(wp)
@@ -14617,7 +14636,7 @@ func _refresh_rogue_battle_hud(font: Font = null) -> void:
 		cl.add_theme_font_override("font", font)
 		cl.add_theme_font_size_override("font_size", 12)
 		if MobileUI.active:
-			cl.add_theme_font_size_override("font_size", 18)
+			cl.add_theme_font_size_override("font_size", MobileUI.size_for(21, 18))
 		cl.add_theme_color_override("font_color", tc)
 		chip.add_child(cl)
 		_rogue_hud_row.add_child(chip)
@@ -15061,8 +15080,9 @@ func _refresh_prep_panel() -> void:
 
 		var btn := Button.new()
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.custom_minimum_size = Vector2(328, 56)
-		btn.add_theme_font_size_override("font_size", 14)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(0, MobileUI.size_for(78, 66)) if MobileUI.active else Vector2(328, 56)
+		btn.add_theme_font_size_override("font_size", MobileUI.size_for(22, 19) if MobileUI.active else 14)
 		btn.text = "%s  %s  Lv%d\n生命 %d/%d  ·  内力 %d" % [badge, nm, lv, hp, hp_max, mp]
 		var head_id := str(int(props.get("头像代号", 0)))
 		var htex := _load_head(head_id)

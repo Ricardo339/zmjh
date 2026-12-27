@@ -18,7 +18,7 @@ class ReplayCanvas:
 		draw_rect(Rect2(4, 4, size.x - 8, size.y - 8), Color(UITheme.SW_BRASS, 0.55), false, 1.5)
 		var units: Variant = step.get("units", [])
 		if not (units is Array) or (units as Array).is_empty():
-			draw_string(UITheme.load_font(), Vector2(18, 34), "（无关键帧数据）", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UITheme.SW_INK_MUTED)
+			draw_string(UITheme.load_font(), Vector2(18, 34), "（无关键帧数据）", HORIZONTAL_ALIGNMENT_LEFT, -1, MobileUI.size_for(22, 18) if MobileUI.active else 16, UITheme.SW_INK_MUTED)
 			return
 		var min_x := 999
 		var min_y := 999
@@ -63,7 +63,7 @@ class ReplayCanvas:
 			var nm := String(u.get("name", ""))
 			if nm.length() > 7:
 				nm = nm.substr(0, 7)
-			draw_string(font, pos + Vector2(-26, -17), "%s %d/%d" % [nm, hp, mhp], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UITheme.SW_INK)
+			draw_string(font, pos + Vector2(-26, -17), "%s %d/%d" % [nm, hp, mhp], HORIZONTAL_ALIGNMENT_LEFT, -1, MobileUI.size_for(17, 14) if MobileUI.active else 11, UITheme.SW_INK)
 
 var _backdrop: ColorRect
 var _card: PanelContainer
@@ -114,11 +114,13 @@ func _build() -> void:
 	add_child(_backdrop)
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 74)
-	margin.add_theme_constant_override("margin_right", 74)
-	margin.add_theme_constant_override("margin_top", 46)
-	margin.add_theme_constant_override("margin_bottom", 36)
+	margin.add_theme_constant_override("margin_left", 28 if MobileUI.active else 74)
+	margin.add_theme_constant_override("margin_right", 28 if MobileUI.active else 74)
+	margin.add_theme_constant_override("margin_top", 18 if MobileUI.active else 46)
+	margin.add_theme_constant_override("margin_bottom", 18 if MobileUI.active else 36)
 	add_child(margin)
+	if MobileUI.active:
+		MobileUI.protect_edges(margin)
 	_card = PanelContainer.new()
 	_card.add_theme_stylebox_override("panel", UITheme.sw_card_style(
 		Color(UITheme.SW_IVORY_PURE, 0.96), UITheme.SW_BRASS, 2, 42, 34, 24, 10))
@@ -151,7 +153,7 @@ func _build() -> void:
 			refresh())
 		head.add_child(fb)
 	var close_btn := Button.new()
-	close_btn.text = "关闭 (Esc)"
+	close_btn.text = "返回" if MobileUI.active else "关闭 (Esc)"
 	UITheme.style_sw_button(close_btn, "normal", 15, 6)
 	close_btn.pressed.connect(_close)
 	head.add_child(close_btn)
@@ -167,9 +169,11 @@ func _build() -> void:
 	col.add_child(body)
 
 	var list_scroll := ScrollContainer.new()
-	list_scroll.custom_minimum_size = Vector2(320, 440)
+	list_scroll.custom_minimum_size = Vector2(MobileUI.size_for(440, 380) if MobileUI.active else 320, 0 if MobileUI.active else 440)
 	list_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	if MobileUI.active:
+		MobileUI.touch_scroll(list_scroll)
 	body.add_child(list_scroll)
 	_list_box = VBoxContainer.new()
 	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -235,6 +239,9 @@ func _build() -> void:
 	_log_label.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
 	_log_label.custom_minimum_size = Vector2(0, 64)
 	right.add_child(_log_label)
+	if MobileUI.active:
+		_canvas.custom_minimum_size = Vector2(360, 180)
+		MobileUI.readable(_card, MobileUI.size_for(22, 19), MobileUI.size_for(54, 46))
 
 func refresh() -> void:
 	if not _built:
@@ -246,7 +253,8 @@ func refresh() -> void:
 	if _records.is_empty():
 		var lbl := Label.new()
 		lbl.text = "暂无符合条件的战斗录像。\n（完成一场战斗后会自动录制）"
-		lbl.add_theme_font_size_override("font_size", 15)
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.add_theme_font_size_override("font_size", MobileUI.size_for(22, 19) if MobileUI.active else 15)
 		lbl.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
 		_list_box.add_child(lbl)
 		return
@@ -258,7 +266,10 @@ func refresh() -> void:
 			String(rec.get("display_name", rec.get("title", ""))),
 			int(rec.get("step_count", 0)), live_tag, int(rec.get("seed", 0))]
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.custom_minimum_size = Vector2(0, 52)
+		btn.clip_text = true
+		btn.custom_minimum_size = Vector2(0, MobileUI.size_for(78, 64) if MobileUI.active else 52)
+		if MobileUI.active:
+			btn.add_theme_font_size_override("font_size", MobileUI.size_for(22, 18))
 		UITheme.style_sw_button(btn, "normal", 14, 5)
 		var file: String = String(rec.get("file", ""))
 		btn.pressed.connect(func() -> void: _select_file(file))

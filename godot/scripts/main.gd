@@ -650,9 +650,9 @@ func _ensure_cheat_ui() -> void:
 		btn.grow_vertical = Control.GROW_DIRECTION_BEGIN
 		btn.offset_right = -20.0
 		btn.offset_bottom = -20.0
-		btn.custom_minimum_size = Vector2(132, 34)
+		btn.custom_minimum_size = Vector2(180, 52) if MobileUI.active else Vector2(132, 34)
 		btn.theme = UITheme.make_sw_theme()
-		btn.add_theme_font_size_override("font_size", 13)
+		btn.add_theme_font_size_override("font_size", MobileUI.size_for(21, 18) if MobileUI.active else 13)
 		UITheme.style_sw_button(btn, "cinnabar", 12, 5)
 		btn.pressed.connect(toggle_cheat_panel)
 		holder.add_child(btn)

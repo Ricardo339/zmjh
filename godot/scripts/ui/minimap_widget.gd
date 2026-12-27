@@ -118,7 +118,7 @@ func _ready() -> void:
 	_footer_lbl.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)
 	col.add_child(_footer_lbl)
 	if MobileUI.active:
-		MobileUI.readable(col, MobileUI.size_for(20, 17), MobileUI.size_for(44, 36))
+		MobileUI.readable(col, MobileUI.size_for(22, 18), MobileUI.size_for(46, 38))
 		hide_btn.custom_minimum_size.x = hide_btn.custom_minimum_size.y
 		_footer_lbl.add_theme_color_override("font_color", UITheme.SW_INK_SOFT)
 

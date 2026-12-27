@@ -93,11 +93,13 @@ func _build() -> void:
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 90)
-	margin.add_theme_constant_override("margin_right", 90)
-	margin.add_theme_constant_override("margin_top", 54)
-	margin.add_theme_constant_override("margin_bottom", 46)
+	margin.add_theme_constant_override("margin_left", 32 if MobileUI.active else 90)
+	margin.add_theme_constant_override("margin_right", 32 if MobileUI.active else 90)
+	margin.add_theme_constant_override("margin_top", 20 if MobileUI.active else 54)
+	margin.add_theme_constant_override("margin_bottom", 20 if MobileUI.active else 46)
 	add_child(margin)
+	if MobileUI.active:
+		MobileUI.protect_edges(margin)
 
 	_card = PanelContainer.new()
 	_card.add_theme_stylebox_override("panel", UITheme.sw_card_style(
@@ -124,7 +126,7 @@ func _build() -> void:
 	_count_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(_count_label)
 	var close_btn := Button.new()
-	close_btn.text = "关闭 (Esc)"
+	close_btn.text = "返回" if MobileUI.active else "关闭 (Esc)"
 	UITheme.style_sw_button(close_btn, "normal", 16, 8)
 	close_btn.pressed.connect(_close)
 	head.add_child(close_btn)
@@ -157,30 +159,41 @@ func _build() -> void:
 	_list_box.add_child(_empty_label)
 
 	var detail_card := PanelContainer.new()
-	detail_card.custom_minimum_size = Vector2(430, 0)
+	detail_card.custom_minimum_size = Vector2(MobileUI.size_for(540, 460) if MobileUI.active else 430, 0)
 	detail_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	detail_card.add_theme_stylebox_override("panel", UITheme.sw_card_style(
 		Color(UITheme.SW_IVORY, 0.86), Color(UITheme.SW_BRASS, 0.45), 1, 22, 20, 18, 8))
 	body.add_child(detail_card)
+	var detail_scroll := ScrollContainer.new()
+	detail_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	detail_card.add_child(detail_scroll)
 	var dcol := VBoxContainer.new()
+	dcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	dcol.add_theme_constant_override("separation", 12)
-	detail_card.add_child(dcol)
+	detail_scroll.add_child(dcol)
 	_detail_title = Label.new()
 	_detail_title.text = "选择一项成就"
 	_detail_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail_title.add_theme_font_override("font", UITheme.load_font())
-	_detail_title.add_theme_font_size_override("font_size", 24)
+	_detail_title.add_theme_font_size_override("font_size", MobileUI.size_for(30, 25) if MobileUI.active else 24)
 	_detail_title.add_theme_color_override("font_color", UITheme.SW_INK)
 	dcol.add_child(_detail_title)
 	_detail_state = Label.new()
-	_detail_state.add_theme_font_size_override("font_size", 17)
+	_detail_state.add_theme_font_size_override("font_size", MobileUI.size_for(24, 20) if MobileUI.active else 17)
 	_detail_state.add_theme_color_override("font_color", UITheme.SW_CINNABAR)
 	dcol.add_child(_detail_state)
 	_detail_desc = Label.new()
 	_detail_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_detail_desc.add_theme_font_size_override("font_size", 18)
+	_detail_desc.add_theme_font_size_override("font_size", MobileUI.size_for(24, 20) if MobileUI.active else 18)
 	_detail_desc.add_theme_color_override("font_color", UITheme.SW_INK_SOFT)
 	dcol.add_child(_detail_desc)
+	if MobileUI.active:
+		_scroll.custom_minimum_size = Vector2.ZERO
+		MobileUI.touch_scroll(_scroll)
+		MobileUI.touch_scroll(detail_scroll)
+		MobileUI.readable(_card, MobileUI.size_for(24, 20), MobileUI.size_for(60, 50))
 
 func refresh() -> void:
 	if not _built:
@@ -205,7 +218,10 @@ func refresh() -> void:
 			String(e.get("name", e.get("id", ""))),
 			"  · 未解锁" if locked else "  · 已解锁"]
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.custom_minimum_size = Vector2(0, 40)
+		btn.clip_text = true
+		btn.custom_minimum_size = Vector2(0, MobileUI.size_for(64, 52) if MobileUI.active else 40)
+		if MobileUI.active:
+			btn.add_theme_font_size_override("font_size", MobileUI.size_for(24, 20))
 		UITheme.style_sw_button(btn, "normal", 17, 6)
 		if locked:
 			btn.add_theme_color_override("font_color", UITheme.SW_INK_MUTED)

@@ -97,6 +97,8 @@ var shoutlang: int = 1
 var shouting: int = 2
 ## 走路方式（Sys.WalkKind）：0 连续 / 1 逐键（原版金群风格）
 var walk_kind: int = 0
+## 安卓触控移动方式：0 虚拟摇杆（关闭点地寻路，防误触）/ 1 点击寻路（隐藏摇杆）/ 2 双模共存（摇杆区防误触）
+var touch_move_mode: int = 0
 ## 跟随人数上限：大地图 Sys.FallowNum=6；场景内最多 2 人
 var follow_main: int = 6
 var follow_sub: int = 2
@@ -127,6 +129,7 @@ func load() -> void:
 	shoutlang = int(parsed.get("shoutlang", shoutlang))
 	shouting = int(parsed.get("shouting", shouting))
 	walk_kind = int(parsed.get("walk_kind", walk_kind))
+	touch_move_mode = clampi(int(parsed.get("touch_move_mode", touch_move_mode)), 0, 2)
 	follow_main = int(parsed.get("follow_main", follow_main))
 	follow_sub = int(parsed.get("follow_sub", follow_sub))
 	frame_ms = int(parsed.get("frame_ms", frame_ms))
@@ -145,6 +148,7 @@ func save() -> void:
 		"shoutlang": shoutlang,
 		"shouting": shouting,
 		"walk_kind": walk_kind,
+		"touch_move_mode": touch_move_mode,
 		"follow_main": follow_main,
 		"follow_sub": follow_sub,
 		"frame_ms": frame_ms,

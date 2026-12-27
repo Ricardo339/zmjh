@@ -398,9 +398,9 @@ func _build() -> void:
 		close_btn.text = "返回"
 		left_card.custom_minimum_size.x = 480
 		_hero_preview_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		MobileUI.readable(col, MobileUI.size_for(19, 17), 52)
-		_start_btn.custom_minimum_size.y = 66
-		_start_btn.add_theme_font_size_override("font_size", MobileUI.size_for(25, 22))
+		MobileUI.readable(col, MobileUI.size_for(22, 19), 56)
+		_start_btn.custom_minimum_size.y = 68
+		_start_btn.add_theme_font_size_override("font_size", MobileUI.size_for(26, 22))
 
 func refresh() -> void:
 	if _source_list == null:
@@ -442,8 +442,8 @@ func _add_source_option(slot: int, title_txt: String, sub_txt: String) -> void:
 		_refresh_styles())
 	_source_list.add_child(btn)
 	if MobileUI.active:
-		btn.add_theme_font_size_override("font_size", MobileUI.size_for(20, 18))
-		btn.custom_minimum_size.y = 78
+		btn.add_theme_font_size_override("font_size", MobileUI.size_for(23, 19))
+		btn.custom_minimum_size.y = 84
 	_source_btns[slot] = btn
 
 func _refresh_styles() -> void:
@@ -574,7 +574,7 @@ func _show_result_modal(cleared: int, defeated_stage_name: String, final_effects
 	overlay.add_child(center)
 
 	var modal := PanelContainer.new()
-	modal.custom_minimum_size = Vector2(560, 0)
+	modal.custom_minimum_size = Vector2(MobileUI.size_for(780, 660) if MobileUI.active else 560, 0)
 	modal.add_theme_stylebox_override("panel", UITheme.sw_card_style(
 		Color(UITheme.SW_IVORY_PURE, 0.98),
 		UITheme.SW_BRASS if victory else UITheme.SW_CINNABAR,
@@ -639,6 +639,8 @@ func _show_result_modal(cleared: int, defeated_stage_name: String, final_effects
 		overlay.queue_free()
 		_result_overlay = null)
 	btns.add_child(back)
+	if MobileUI.active:
+		MobileUI.readable(modal, MobileUI.size_for(23, 19), MobileUI.size_for(60, 50))
 
 func _close() -> void:
 	if _running:

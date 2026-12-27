@@ -115,7 +115,8 @@ func _make_label(text: String, font_size: int = 18, color: Color = UITheme.SW_IN
 		align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", font_size)
+	var eff_size := maxi(font_size, MobileUI.size_for(22, 19)) if MobileUI.active else font_size
+	l.add_theme_font_size_override("font_size", eff_size)
 	l.add_theme_color_override("font_color", color)
 	l.horizontal_alignment = align
 	return l
@@ -123,9 +124,13 @@ func _make_label(text: String, font_size: int = 18, color: Color = UITheme.SW_IN
 func _make_button(text: String, cb: Callable, min_size: Vector2 = Vector2(96, 40), kind: String = "normal") -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = min_size
+	if MobileUI.active:
+		b.custom_minimum_size = Vector2(maxf(min_size.x, 124.0), maxf(min_size.y, float(MobileUI.size_for(56, 48))))
+		b.add_theme_font_size_override("font_size", MobileUI.size_for(23, 19))
+	else:
+		b.custom_minimum_size = min_size
 	b.focus_mode = Control.FOCUS_NONE
-	UITheme.style_sw_button(b, kind, 14, 7)
+	UITheme.style_sw_button(b, kind, 16 if MobileUI.active else 14, 9 if MobileUI.active else 7)
 	b.pressed.connect(cb)
 	return b
 
@@ -137,7 +142,7 @@ static func _lookup(dict: Dictionary, key: int, default_value: Variant = null) -
 	return default_value
 
 func _make_title(text: String) -> Label:
-	var l := _make_label(text, 22, UITheme.SW_CINNABAR, HORIZONTAL_ALIGNMENT_CENTER)
+	var l := _make_label(text, MobileUI.size_for(28, 24) if MobileUI.active else 22, UITheme.SW_CINNABAR, HORIZONTAL_ALIGNMENT_CENTER)
 	var line_sb := StyleBoxFlat.new()
 	line_sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
 	line_sb.border_color = Color(UITheme.SW_CINNABAR.r, UITheme.SW_CINNABAR.g, UITheme.SW_CINNABAR.b, 0.48)
@@ -150,7 +155,10 @@ func _title_label(text: String) -> Label:
 	return _make_title(text)
 
 func _make_hint(text: String = "") -> Label:
-	var l := _make_label(text, 12, UITheme.SW_INK_MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
+	var shown := text
+	if MobileUI.active and (shown.contains("方向键") or shown.contains("Esc")):
+		shown = "轻触选择条目，点击下方按钮确认或返回"
+	var l := _make_label(shown, MobileUI.size_for(19, 17) if MobileUI.active else 12, UITheme.SW_INK_MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return l
 
