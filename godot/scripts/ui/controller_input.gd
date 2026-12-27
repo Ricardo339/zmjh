@@ -25,14 +25,23 @@ var _mark: Control
 var _trigger := 0
 var _wheel_time := 0.0
 var _dispatching := false
+var _last_scene: Node
 
 func _ready() -> void:
 	layer = 115
-	# PopupMenu、确认框等子窗口在场景之前收到事件，需补齐它们使用的内建动作。
-	for action: StringName in [&"ui_accept", &"ui_cancel"]:
+	# PopupMenu、确认框等子窗口在场景之前收到事件，需补齐它们使用的内建动作（含任意手柄 device=-1）。
+	for pair in [
+		[&"ui_accept", JOY_BUTTON_A],
+		[&"ui_cancel", JOY_BUTTON_B],
+		[&"ui_up", JOY_BUTTON_DPAD_UP],
+		[&"ui_down", JOY_BUTTON_DPAD_DOWN],
+		[&"ui_left", JOY_BUTTON_DPAD_LEFT],
+		[&"ui_right", JOY_BUTTON_DPAD_RIGHT],
+	]:
+		var action: StringName = pair[0]
 		var binding := InputEventJoypadButton.new()
 		binding.device = -1
-		binding.button_index = JOY_BUTTON_A if action == &"ui_accept" else JOY_BUTTON_B
+		binding.button_index = int(pair[1])
 		if not InputMap.action_has_event(action, binding):
 			InputMap.action_add_event(action, binding)
 	_mark = Control.new()
@@ -41,7 +50,18 @@ func _ready() -> void:
 	add_child(_mark)
 	_mark.draw.connect(_draw_indicator)
 	Input.joy_connection_changed.connect(_connection_changed)
-	get_tree().scene_changed.connect(_scene_changed)
+	if get_tree().has_signal("scene_changed"):
+		get_tree().connect("scene_changed", _scene_changed)
+	_last_scene = get_tree().current_scene
+
+func _has_embedded_subwindow() -> bool:
+	var vp := get_viewport()
+	if vp == null:
+		return false
+	for w in vp.get_embedded_subwindows():
+		if is_instance_valid(w) and w.visible:
+			return true
+	return false
 
 func _scene_changed() -> void:
 	_focus = null
@@ -112,6 +132,8 @@ func _input(event: InputEvent) -> void:
 		if pad_active and (event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey or (event is InputEventMouseMotion and event.relative.length() > 2)):
 			_reset()
 		return
+	if _has_embedded_subwindow():
+		return
 	if _device != event.device:
 		if event is InputEventJoypadMotion:
 			var ax: int = event.axis
@@ -158,6 +180,13 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
+	var tree := get_tree()
+	if tree != null:
+		var cur_scene := tree.current_scene
+		if cur_scene != _last_scene:
+			_last_scene = cur_scene
+			if not tree.has_signal("scene_changed"):
+				_scene_changed()
 	if not pad_active:
 		return
 	if get_parent().is_scene_transitioning():

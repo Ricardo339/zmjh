@@ -3,8 +3,10 @@
 # Requires Godot 4.8 stable portable editor + matching export templates under $ToolRoot.
 param(
     [string] $ToolRoot = (Join-Path $PSScriptRoot '..\..\_android114'),
+    [string] $Win7ToolRoot = (Join-Path $PSScriptRoot '..\..\_win7_441'),
     [string] $TestKey = (Join-Path $env:USERPROFILE '.android\debug.keystore'),
     [switch] $WindowsRelease,
+    [switch] $WindowsWin7,
     [switch] $WindowsController,
     [switch] $SkipTests
 )
@@ -31,9 +33,14 @@ function New-Utf8Zip([string] $ZipPath, [string[]] $FilePaths) {
 
 $repo = (Get-Item -LiteralPath "$PSScriptRoot\..").FullName
 $ToolRoot = (Get-Item -LiteralPath $ToolRoot).FullName
-$godot = "$ToolRoot\engine\Godot_v4.8-stable_win64_console.exe"
+if ($WindowsWin7) {
+    $Win7ToolRoot = (Get-Item -LiteralPath $Win7ToolRoot).FullName
+    $godot = "$Win7ToolRoot\engine\Godot_v4.4.1-stable_win64_console.exe"
+} else {
+    $godot = "$ToolRoot\engine\Godot_v4.8-stable_win64_console.exe"
+}
 $bt = "$ToolRoot\sdk\build-tools\36.1.0"
-$isWindows = $WindowsRelease -or $WindowsController
+$isWindows = $WindowsRelease -or $WindowsWin7 -or $WindowsController
 $required = @($godot)
 if (-not $isWindows) { $required += @($TestKey, "$bt\zipalign.exe", "$bt\apksigner.bat") }
 foreach ($path in $required) {
@@ -51,6 +58,9 @@ if ($LASTEXITCODE -ge 8) { throw "Copy failed ($LASTEXITCODE)" }
 
 $cfg = Get-Content -Raw -Encoding utf8 -LiteralPath "$repo\godot\project.godot"
 $cfg = $cfg -replace '(?m)^config/version="[^"]+"', ('config/version="' + $version + '"')
+if ($WindowsWin7) {
+    $cfg = $cfg.Replace('config/features=PackedStringArray("4.8")', 'config/features=PackedStringArray("4.4")')
+}
 if ($isWindows) {
     $winPreset = Get-Content -Raw -Encoding utf8 -LiteralPath "$repo\godot\export_presets.cfg"
     if ($WindowsController) {
@@ -80,6 +90,9 @@ function Invoke-ProjectStep([string] $step, [string[]] $arguments) {
     $result = $LASTEXITCODE
     $ErrorActionPreference = $prev
     $errors = Select-String -LiteralPath $log -CaseSensitive -Pattern 'SCRIPT ERROR:|^ERROR:'
+    if ($WindowsWin7) {
+        $errors = $errors | Where-Object { $_.Line -notmatch 'resources still in use at exit' }
+    }
     if ($result -ne 0 -or $errors) {
         $errors | Select-Object -First 8 | Out-Host
         throw "$step failed (exit=$result). See $log"
@@ -92,7 +105,8 @@ $testConfig = $cfg.Replace('[application]', "[application]`nconfig/use_custom_us
 Write-Utf8NoBom $configFile $testConfig
 Invoke-ProjectStep 'import' @('--import')
 if (-not $SkipTests) {
-    foreach ($mode in 'Desktop','Android') {
+    $modes = if ($WindowsWin7) { @('Desktop') } else { @('Desktop','Android') }
+    foreach ($mode in $modes) {
         $options = @('--quit-after','500','--script',"$PSScriptRoot\check_layout.gd")
         if ($mode -eq 'Desktop') { $options += @('--','--desktop') }
         Invoke-ProjectStep $mode $options
@@ -126,6 +140,25 @@ if ($WindowsRelease) {
     }
     $name = "zmjh-v$version-win64"
     $zip = "$dir\$name.zip"
+    New-Utf8Zip $zip $files
+    $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+    Write-Utf8NoBom "$zip.sha256" ("$hash  $name.zip`n")
+    Write-Host "Created $zip ($hash)"
+} elseif ($WindowsWin7) {
+    # Windows 7 SP1+ universal 64-bit build via Godot 4.4.1 (zero Win8+ static PE imports).
+    Write-Utf8NoBom $configFile $cfg
+    $dir = (New-Item -ItemType Directory -Force -Path "$repo\build\windows-win7").FullName
+    $exePath = "$dir\逐梦江湖行-重制版.exe"
+    $pckPath = "$dir\逐梦江湖行-重制版.pck"
+    Invoke-ProjectStep 'export' @('--export-release','Windows x86_64',$exePath)
+    $guide = "$dir\操作说明-$version.txt"
+    Copy-Item -LiteralPath "$PSScriptRoot\controls.txt" -Destination $guide
+    $files = @($exePath, $pckPath, $guide)
+    foreach ($f in $files) {
+        if ((Get-Item -LiteralPath $f).Length -le 0) { throw "Empty file $f" }
+    }
+    $name = "zmjh-v$version-win7-win64"
+    $zip = "$repo\build\$name.zip"
     New-Utf8Zip $zip $files
     $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
     Write-Utf8NoBom "$zip.sha256" ("$hash  $name.zip`n")

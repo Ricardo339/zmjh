@@ -252,9 +252,16 @@ func _build_shell() -> void:
 		Color(UITheme.SW_IVORY, 0.90), Color(UITheme.SW_BRASS, 0.44), 1, 10, 12, 16, 2))
 	mid.add_child(nav_card)
 
+	var nav_scroll := ScrollContainer.new()
+	nav_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nav_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	nav_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	nav_card.add_child(nav_scroll)
+
 	var nav_col := VBoxContainer.new()
+	nav_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nav_col.add_theme_constant_override("separation", 8)
-	nav_card.add_child(nav_col)
+	nav_scroll.add_child(nav_col)
 
 	_tab_buttons.clear()
 	for t_def in TABS:
